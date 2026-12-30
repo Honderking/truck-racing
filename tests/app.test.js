@@ -267,3 +267,57 @@ test('motor: render dibuja sin lanzar errores', () => {
   g._spawnPattern();
   assert.doesNotThrow(() => g.render());
 });
+
+test('motor: la velocidad aumenta con la distancia (sensación de aceleración)', () => {
+  const g = newGame();
+  running(g);
+  const v0 = g.speed;
+  for (let i = 0; i < 300; i++) g.update(1 / 60);
+  assert.ok(g.speed > v0 + 30, `no acelera: ${v0} -> ${g.speed}`);
+});
+
+test('motor: rozar un obstáculo en carril contiguo suma combo sin quitar vida', () => {
+  const g = newGame();
+  running(g);
+  const p = g.player;
+  g.entities.push(g._makeEntity('truck', 2, p.y - 300));
+  for (let i = 0; i < 120; i++) g.update(1 / 60);
+  assert.equal(g.lives, cfg.LIVES);
+  assert.equal(g.combo, 1);
+  assert.ok(g.multiplier >= 1);
+});
+
+test('motor: hito cada 500 m (forzado) da bonus y aviso', () => {
+  const g = newGame();
+  running(g);
+  g.nextMilestone = 100;
+  g.distance = 90;
+  const scoreBefore = g.score;
+  g.update(0.05);
+  assert.ok(g.messages.some(m => m.text.includes('m!')), 'sin aviso de hito');
+  assert.ok(g.score > scoreBefore + 20, 'sin bonus de hito');
+});
+
+test('motor: el combo se reinicia al chocar', () => {
+  const g = newGame();
+  running(g);
+  g._addCombo(); g._addCombo(); g._addCombo();
+  assert.equal(g.multiplier, 2);
+  const p = g.player;
+  g.entities.push(g._makeEntity('truck', p.lane, p.y));
+  g.update(0.016);
+  assert.equal(g.combo, 0);
+  assert.equal(g.multiplier, 1);
+});
+
+test('motor: setSoundEnabled persiste la preferencia sin lanzar errores', () => {
+  localStorage.clear();
+  const g = newGame();
+  assert.equal(g.soundEnabled, true);
+  g.setSoundEnabled(false);
+  assert.equal(g.soundEnabled, false);
+  assert.equal(localStorage.getItem('rt_sound'), '0');
+  const g2 = newGame();
+  assert.equal(g2.soundEnabled, false);
+  localStorage.clear();
+});

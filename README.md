@@ -17,15 +17,19 @@ python -m http.server 8080
 
 ## Controles
 - Teclado: `←` `→` o `A` `D`
-- Móvil: deslizar izquierda/derecha (sin botones)
+- Móvil: deslizar izquierda/derecha (respuesta inmediata al mover el dedo)
+- Sonido: botón flotante 🔊/🔇 sobre el canvas (audio sintetizado, sin archivos externos)
 
 ## Mecánica
 - **3 carriles fijos**. La dificultad sube por **frecuencia y velocidad** de aparición (nunca se bloquean los 3 carriles).
 - **Obstáculos:** camión, tanque, zona de construcción (choque = -1 vida), bache (-puntos y ralentiza).
-- **Potenciadores:** escudo, bonus de puntos, moneda. **Rampa:** salto + bonus.
+- **Potenciadores:** escudo (cian), bonus (rosa), moneda (dorada). **Rampa (violeta):** salto + bonus.
+- **Roce y combo:** pasar pegado a un obstáculo en un carril contiguo o encadenar recogidas sube el multiplicador (x2…x5). Al chocar o pisar un bache se reinicia.
+- **Hitos:** cada 500 m dan bonus, aviso y flash.
 - **Vidas:** 3. Aparece un corazón por distancia solo si ya perdiste una (más probable cuantas menos vidas).
 - **Tutorial:** por acciones, con pista y flecha en pantalla; avanza cuando haces cada paso.
-- Puntuación por distancia + recogibles + bonus.
+- Puntuación por distancia + recogibles + bonus + combo. Velocidad y frecuencia de obstáculos suben de forma perceptible con la distancia.
+- **Sensación de velocidad:** estelas, líneas de velocidad, zoom de cámara, hombrillos y capa de parallax; tema nocturno coherente con el logo.
 
 ## Modelo de negocio (definido)
 - **Tutorial:** gratis.

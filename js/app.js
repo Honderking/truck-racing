@@ -11,7 +11,8 @@
     creditCount: $('creditCount'),
     priceLabel: $('priceLabel'), monthRaces: $('monthRaces'), monthGross: $('monthGross'),
     monthOwner: $('monthOwner'), monthPool: $('monthPool'), prize1: $('prize1'), prize2: $('prize2'), prize3: $('prize3'),
-    rankingList: $('rankingList'), modeBadge: $('modeBadge')
+    rankingList: $('rankingList'), modeBadge: $('modeBadge'),
+    btnSound: $('btnSound')
   };
 
   let state = RTStore.load();
@@ -31,9 +32,10 @@
         <summary>Cómo se juega</summary>
         <ul class="bullets">
           <li>Desliza el dedo a la izquierda o derecha para cambiar de carril.</li>
-          <li>Esquiva camiones, cisternas y obras; los baches te quitan velocidad.</li>
-          <li>Recoge <span class="dot dot-boost"></span> puntos, <span class="dot dot-ramp"></span> rampas y corazones que reponen vida.</li>
-          <li>La dificultad sube con la distancia.</li>
+          <li>Esquiva camiones, cisternas y obras; los baches te quitan puntos y velocidad.</li>
+          <li>Recoge <span class="dot dot-shield"></span> escudo, <span class="dot dot-boost"></span> bonus, <span class="dot dot-coin"></span> monedas, <span class="dot dot-ramp"></span> rampas y <span class="dot dot-heart"></span> corazones.</li>
+          <li><strong>Roce y combo:</strong> pasar pegado a un obstáculo o encadenar recogidas sube el multiplicador (hasta x5).</li>
+          <li>La velocidad y la dificultad suben con la distancia. Cada 500 m hay bonus.</li>
         </ul>
       </details>
       <details class="menu-details">
@@ -240,6 +242,7 @@
 
     // Guardar puntaje (local). En producción: POST al backend para validar.
     const name = playerName();
+    const isRecord = result.score > state.bestScore;
     state = RTStore.submitScore(state, { name, score: result.score, date: new Date().toISOString() });
     refreshRanking();
 
@@ -248,7 +251,7 @@
     showOverlay(`
       <p class="micro" style="margin:0 0 6px;color:#f87171;font-weight:700;">CARRERA TERMINADA</p>
       <h1>${result.score} puntos</h1>
-      <p>${placeText}</p>
+      ${isRecord ? '<p class="new-record">¡Nuevo récord personal!</p>' : `<p>${placeText}</p>`}
       <div class="stats">
         <div class="stat"><span>Puntos</span><strong>${result.score}</strong></div>
         <div class="stat"><span>Distancia</span><strong>${result.distance} m</strong></div>
@@ -294,6 +297,23 @@
 
     els.btnPlay.addEventListener('click', () => requestRace());
     els.btnTutorial.addEventListener('click', () => startTutorial());
+
+    // Sonido (sintetizado en el motor): botón flotante sobre el canvas
+    if (els.btnSound && game) {
+      const syncSound = () => {
+        const on = !!game.soundEnabled;
+        els.btnSound.textContent = on ? '🔊' : '🔇';
+        els.btnSound.setAttribute('aria-pressed', String(on));
+        els.btnSound.classList.toggle('muted', !on);
+      };
+      els.btnSound.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        game.setSoundEnabled(!game.soundEnabled);
+        syncSound();
+      });
+      syncSound();
+    }
 
     // El deslizamiento táctil ya está en el motor (RTGame._bindInput)
 

@@ -17,17 +17,17 @@ window.RT_CONFIG = {
   // Juego
   LANES: 3,
   LIVES: 3,
-  BASE_SPEED: 260,          // px/s
-  MAX_SPEED: 780,           // velocidad máxima (aumenta con la distancia)
-  SPEED_RAMP: 0.0006,       // incremento por px de distancia (más rápido con el tiempo)
+  BASE_SPEED: 360,          // px/s (arranque más vivo)
+  MAX_SPEED: 980,           // velocidad máxima (aumenta con la distancia)
+  SPEED_RAMP: 0.035,        // px/s extra por px de distancia (aceleración perceptible)
   SPAWN_BASE_MS: 980,       // más bajo = más difícil
-  SPAWN_MIN_MS: 300,
-  SPAWN_RAMP: 0.00075,      // reduce el intervalo con la distancia
+  SPAWN_MIN_MS: 320,
+  SPAWN_RAMP: 0.032,        // reduce el intervalo con la distancia (más ritmo)
 
   // Rampa / vuelo
   JUMP_DURATION: 1.35,      // segundos en el aire
-  JUMP_HEIGHT: 30,          // altura visual máxima del salto (px)
-  JUMP_SPEED_BOOST: 90,     // impulso de velocidad al tomar la rampa
+  JUMP_HEIGHT: 34,          // altura visual máxima del salto (px)
+  JUMP_SPEED_BOOST: 120,    // impulso de velocidad al tomar la rampa
 
   // Corazón (solo aparece si ya perdiste una vida)
   HEART_SPAWN_DISTANCE: 2500, // cada cuántos px de distancia se intenta (250 m)

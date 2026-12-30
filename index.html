@@ -15,7 +15,7 @@
         <div class="logo" aria-hidden="true"><img src="assets/logo.svg" alt="" /></div>
         <div>
           <div class="title">Truck Racing</div>
-          <div class="subtitle">Truck racing</div>
+          <div class="subtitle">Arcade de camiones · 3 carriles</div>
         </div>
       </div>
       <div class="wallet-pill" id="walletPill" title="Créditos de carrera">
@@ -35,6 +35,7 @@
 
         <div class="canvas-wrap">
           <canvas id="game" width="480" height="720" aria-label="Juego de carrera" role="img"></canvas>
+          <button class="sound-toggle" id="btnSound" type="button" aria-label="Activar o silenciar sonido" aria-pressed="true">🔊</button>
           <div class="overlay" id="overlay">
             <div class="card" id="overlayCard">
               <!-- filled by JS -->
@@ -54,11 +55,12 @@
           <h2>Cómo se juega</h2>
           <ul class="bullets">
             <li>Muévete entre los <strong>3 carriles</strong> y esquiva obstáculos.</li>
-            <li><span class="dot dot-truck"></span> Camiones (4 estilos) / <span class="dot dot-tank"></span> cisterna / <span class="dot dot-cone"></span> construcción: chocan.</li>
-            <li><span class="dot dot-hole"></span> Bache: te sacude y quita puntos.</li>
-            <li><span class="dot dot-boost"></span> Potenciadores y <span class="dot dot-ramp"></span> rampas: te dan ventaja.</li>
+            <li><span class="dot dot-truck"></span> Camiones / <span class="dot dot-tank"></span> cisternas / <span class="dot dot-cone"></span> obras: chocan y quitan 1 vida.</li>
+            <li><span class="dot dot-hole"></span> Bache: quita puntos y velocidad (no quita vida).</li>
+            <li><span class="dot dot-shield"></span> Escudo · <span class="dot dot-boost"></span> Bonus · <span class="dot dot-coin"></span> Moneda · <span class="dot dot-ramp"></span> Rampa · <span class="dot dot-heart"></span> Corazón.</li>
+            <li><strong>Roce y combo:</strong> pasar pegado a un obstáculo o encadenar recogidas sube el multiplicador (hasta x5).</li>
             <li>❤️ Corazón: repone una vida. Aparece por distancia solo si ya perdiste una, y es más probable cuantas menos vidas tengas.</li>
-            <li>La dificultad sube por <strong>frecuencia y velocidad</strong>, no por carriles.</li>
+            <li>La velocidad y la dificultad suben con la distancia. Cada 500 m hay bonus.</li>
           </ul>
           <div class="actions">
             <button class="btn secondary" id="btnTutorial">Tutorial gratis</button>
@@ -95,7 +97,7 @@
     </main>
 
     <footer class="footer">
-      <span>Truck Racing · mini-app QvaPay (demo)</span>
+      <span>Truck Racing · mini-app para QvaPay</span>
       <span id="modeBadge" class="mode-badge">Modo: local</span>
     </footer>
   </div>

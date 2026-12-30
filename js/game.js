@@ -14,6 +14,18 @@
     HEART: 'heart'
   };
 
+  // Paleta única del juego (coherente con el logo y la UI: azul/violeta/cian + acentos)
+  const PALETTE = {
+    cyan: '#22d3ee',
+    blue: '#3b82f6',
+    violet: '#a78bfa',
+    pink: '#f472b6',
+    amber: '#fbbf24',
+    red: '#ef4444',
+    green: '#22c55e'
+  };
+  const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
+
   function laneX(lane, road) {
     return road.x + road.laneW * lane + road.laneW / 2;
   }
@@ -32,11 +44,117 @@
       this.onHud = opts.onHud || function () {};
       this.onGameOver = opts.onGameOver || function () {};
       this.state = 'idle'; // idle | running | paused | over | tutorial
+      this.soundEnabled = true;
+      try { this.soundEnabled = localStorage.getItem('rt_sound') !== '0'; } catch (e) { /* sin storage */ }
+      this._audio = null;
       this.reset();
       this._bindInput();
       this._lastTs = 0;
       this._raf = null;
       this.loop = this.loop.bind(this);
+    }
+
+    // ------------------------------------------------------------ audio (WebAudio sintetizado, sin assets)
+    _initAudio() {
+      if (!this.soundEnabled) return;
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      try {
+        if (!this._audio) {
+          const ac = new AC();
+          const master = ac.createGain();
+          master.gain.value = 0.85;
+          master.connect(ac.destination);
+          const osc = ac.createOscillator();
+          osc.type = 'sawtooth';
+          const osc2 = ac.createOscillator();
+          osc2.type = 'triangle';
+          const flt = ac.createBiquadFilter();
+          flt.type = 'lowpass';
+          flt.frequency.value = 420;
+          const eng = ac.createGain();
+          eng.gain.value = 0;
+          osc.connect(flt); osc2.connect(flt);
+          flt.connect(eng); eng.connect(master);
+          osc.start(); osc2.start();
+          this._audio = { ac, master, osc, osc2, flt, eng };
+        }
+        if (this._audio.ac.state === 'suspended') this._audio.ac.resume();
+      } catch (e) { this._audio = null; }
+    }
+
+    _updateEngine() {
+      const a = this._audio;
+      if (!a) return;
+      const ratio = clamp((this.speed - cfg.BASE_SPEED) / (cfg.MAX_SPEED - cfg.BASE_SPEED), 0, 1);
+      const active = this.state === 'running' || this.state === 'tutorial';
+      const t = a.ac.currentTime;
+      const freq = 58 + ratio * 86;
+      a.osc.frequency.setTargetAtTime(freq, t, 0.08);
+      a.osc2.frequency.setTargetAtTime(freq * 0.5, t, 0.08);
+      a.flt.frequency.setTargetAtTime(280 + ratio * 980, t, 0.1);
+      a.eng.gain.setTargetAtTime(active && this.soundEnabled ? 0.03 + ratio * 0.035 : 0, t, 0.12);
+    }
+
+    _sfx(name) {
+      const a = this._audio;
+      if (!a || !this.soundEnabled || a.ac.state !== 'running') return;
+      const ac = a.ac, t0 = ac.currentTime;
+      const tone = (f0, f1, dur, type, vol, delay) => {
+        const o = ac.createOscillator(), g = ac.createGain();
+        const t = t0 + (delay || 0);
+        o.type = type || 'sine';
+        o.frequency.setValueAtTime(f0, t);
+        if (f1) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(vol, t + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        o.connect(g); g.connect(a.master);
+        o.start(t); o.stop(t + dur + 0.03);
+      };
+      const noise = (dur, vol, cutoff) => {
+        const len = Math.max(1, Math.floor(ac.sampleRate * dur));
+        const buf = ac.createBuffer(1, len, ac.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+        const src = ac.createBufferSource();
+        src.buffer = buf;
+        const f = ac.createBiquadFilter();
+        f.type = 'lowpass'; f.frequency.value = cutoff || 900;
+        const g = ac.createGain();
+        g.gain.setValueAtTime(vol, t0);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+        src.connect(f); f.connect(g); g.connect(a.master);
+        src.start(t0);
+      };
+      switch (name) {
+        case 'lane': tone(520, 700, 0.07, 'triangle', 0.05); break;
+        case 'coin': tone(1046, 1046, 0.07, 'square', 0.045); tone(1568, 1568, 0.11, 'square', 0.045, 0.06); break;
+        case 'shield': tone(392, 784, 0.22, 'sine', 0.08); tone(588, 1176, 0.24, 'triangle', 0.04, 0.04); break;
+        case 'boost': tone(523, 784, 0.09, 'square', 0.05); tone(659, 1046, 0.1, 'square', 0.05, 0.07); tone(784, 1568, 0.14, 'square', 0.05, 0.14); break;
+        case 'ramp': tone(220, 880, 0.34, 'sawtooth', 0.055); tone(440, 1320, 0.3, 'triangle', 0.04, 0.06); break;
+        case 'heart': tone(523, 523, 0.1, 'sine', 0.07); tone(659, 659, 0.1, 'sine', 0.07, 0.09); tone(784, 784, 0.18, 'sine', 0.07, 0.18); break;
+        case 'near': tone(880, 1320, 0.07, 'sine', 0.035); break;
+        case 'combo': tone(659, 988, 0.1, 'triangle', 0.055); tone(988, 1319, 0.14, 'triangle', 0.055, 0.08); break;
+        case 'milestone': tone(784, 784, 0.09, 'triangle', 0.05); tone(1047, 1047, 0.16, 'triangle', 0.05, 0.09); break;
+        case 'pothole': noise(0.18, 0.11, 420); tone(120, 60, 0.16, 'sine', 0.09); break;
+        case 'crash': noise(0.32, 0.2, 1400); tone(160, 48, 0.28, 'sawtooth', 0.1); break;
+        case 'over': tone(392, 196, 0.5, 'triangle', 0.08); tone(294, 147, 0.6, 'sine', 0.06, 0.12); break;
+        case 'tutorial': tone(523, 523, 0.09, 'triangle', 0.05); tone(784, 784, 0.16, 'triangle', 0.05, 0.09); break;
+      }
+    }
+
+    setSoundEnabled(enabled) {
+      this.soundEnabled = !!enabled;
+      try { localStorage.setItem('rt_sound', this.soundEnabled ? '1' : '0'); } catch (e) { /* sin storage */ }
+      if (this.soundEnabled) {
+        this._initAudio();
+        this._updateEngine();
+        this._sfx('coin');
+      } else if (this._audio) {
+        this._audio.eng.gain.setTargetAtTime(0, this._audio.ac.currentTime, 0.05);
+      }
+      return this.soundEnabled;
     }
 
     reset() {
@@ -88,7 +206,18 @@
       this.messages = [];
       this.invuln = 0;
       this.combo = 0;
+      this.comboTimer = 0;
+      this.multiplier = 1;
+      this.comboMax = 0;
+      this._lastMult = 1;
       this.shake = 0;
+      this.flash = 0;
+      this.flashColor = '#ffffff';
+      this.floaters = [];
+      this.time = 0;
+      this.nextMilestone = 5000; // cada 500 m
+      this._lastHudKey = '';
+      this._lastHudT = -1;
       this._initScenery();
     }
 
@@ -102,17 +231,26 @@
       };
       window.addEventListener('keydown', this._keyHandler);
 
-      // touch swipe
-      let touchX = null;
+      // touch swipe: responde en cuanto se supera el umbral (no espera a soltar el dedo)
+      let touchX = null, touchY = null;
       this.canvas.addEventListener('touchstart', (e) => {
-        if (e.touches.length) touchX = e.touches[0].clientX;
+        if (e.touches.length) { touchX = e.touches[0].clientX; touchY = e.touches[0].clientY; }
+      }, { passive: true });
+      this.canvas.addEventListener('touchmove', (e) => {
+        if (touchX == null || !e.touches.length) return;
+        const x = e.touches[0].clientX, y = e.touches[0].clientY;
+        const dx = x - touchX, dy = y - (touchY == null ? y : touchY);
+        if (Math.abs(dx) > 22 && Math.abs(dx) >= Math.abs(dy) * 0.8) {
+          this.move(dx > 0 ? 1 : -1);
+          touchX = x; touchY = y;
+        }
       }, { passive: true });
       this.canvas.addEventListener('touchend', (e) => {
         if (touchX == null) return;
         const endX = (e.changedTouches && e.changedTouches[0]) ? e.changedTouches[0].clientX : touchX;
         const dx = endX - touchX;
         if (Math.abs(dx) > 25) this.move(dx > 0 ? 1 : -1);
-        touchX = null;
+        touchX = null; touchY = null;
       }, { passive: true });
     }
 
@@ -125,8 +263,35 @@
       this.player.targetX = laneX(next, this.road);
       this.player.tilt = dir * 0.55; // inclinación visual al cambiar de carril
       if (this.state === 'tutorial') this.tutorialLaneChanges += 1;
-      this._spawnBurst(this.player.x, this.player.y + 34, dir < 0 ? '#93c5fd' : '#60a5fa', 8);
-      this._spawnBurst(this.player.x, this.player.y + 34, '#e5e7eb', 5);
+      this._spawnBurst(this.player.x, this.player.y + 34, dir < 0 ? '#93c5fd' : '#60a5fa', 10);
+      this._spawnBurst(this.player.x, this.player.y + 34, '#e5e7eb', 6);
+      this._sfx('lane');
+    }
+
+    // ------------------------------------------------------------ combo / feedback
+    _addCombo() {
+      this.combo += 1;
+      this.comboMax = Math.max(this.comboMax || 0, this.combo);
+      this.comboTimer = 4;
+      this.multiplier = Math.min(5, 1 + Math.floor(this.combo / 3));
+      if (this.multiplier > this._lastMult) {
+        this._lastMult = this.multiplier;
+        this._sfx('combo');
+        this._addFloater(this.player.x, this.player.y - 76, `x${this.multiplier}`, PALETTE.amber, 24);
+      }
+      return this.multiplier;
+    }
+
+    _resetCombo() {
+      this.combo = 0;
+      this.comboTimer = 0;
+      this.multiplier = 1;
+      this._lastMult = 1;
+    }
+
+    _addFloater(x, y, text, color, size) {
+      this.floaters.push({ x, y, text, color: color || '#ffffff', size: size || 16, life: 0.9, maxLife: 0.9 });
+      if (this.floaters.length > 24) this.floaters.shift();
     }
 
     start(mode) {
@@ -139,16 +304,18 @@
         this.tutorialTimer = 0;
         this._setupTutorial();
       }
+      this._initAudio();
+      this._updateEngine();
       this._emitHud();
       if (!this._raf) this._raf = requestAnimationFrame(this.loop);
     }
 
     pause() {
-      if (this.state === 'running') { this.state = 'paused'; this._emitHud(); }
-      else if (this.state === 'paused') { this.state = 'running'; this._lastTs = 0; this._emitHud(); if (!this._raf) this._raf = requestAnimationFrame(this.loop); }
+      if (this.state === 'running') { this.state = 'paused'; this._updateEngine(); this._emitHud(); }
+      else if (this.state === 'paused') { this.state = 'running'; this._lastTs = 0; this._updateEngine(); this._emitHud(); if (!this._raf) this._raf = requestAnimationFrame(this.loop); }
     }
 
-    stop() { this.state = 'idle'; }
+    stop() { this.state = 'idle'; this._updateEngine(); }
 
     _initScenery() {
       // Árboles de autopista: 9 por lado con separación fija (nunca se superponen).
@@ -215,12 +382,13 @@
       ctx.translate(s.x, s.y);
       ctx.scale(s.scale, s.scale);
       // tronco
-      ctx.fillStyle = '#5b3a1e';
+      ctx.fillStyle = '#3b2a24';
       roundRect(ctx, -4, 0, 8, 18, 2, true, false);
 
-      const dark = s.tone < 0.33 ? '#14532d' : s.tone < 0.66 ? '#166534' : '#1e3a2b';
-      const mid  = s.tone < 0.33 ? '#16a34a' : s.tone < 0.66 ? '#22a34f' : '#15803d';
-      const lit  = s.tone < 0.33 ? '#4ade80' : s.tone < 0.66 ? '#86efac' : '#65a30d';
+      // Tonos nocturnos esmeralda/cian (misma familia fría que el resto de la escena)
+      const dark = s.tone < 0.33 ? '#0b3b36' : s.tone < 0.66 ? '#0f4438' : '#123a4a';
+      const mid  = s.tone < 0.33 ? '#0f766e' : s.tone < 0.66 ? '#15803d' : '#0e7490';
+      const lit  = s.tone < 0.33 ? '#2dd4bf' : s.tone < 0.66 ? '#4ade80' : '#38bdf8';
 
       if (s.treeType === 0) { // pino
         ctx.fillStyle = dark;
@@ -268,29 +436,29 @@
       roundRect(ctx, -8, 22, 16, 5, 2, true, false);
 
       if (s.kind === 'billboard') {
-        const texts = ['RAICING', 'ZONA 50', 'TURBO', '¡CUIDADO!', 'SALIDA 2', 'PEAJE', 'GASOLINERA', 'RESTAURANTE', 'KM 12'];
+        const texts = ['TRUCK RACING', 'ZONA 50', 'TURBO', '¡CUIDADO!', 'SALIDA 2', 'PEAJE', 'GASOLINERA', 'RESTAURANTE', 'KM 12'];
         const colors = [
-          ['#0ea5a3', '#0f766e', '#ecfeff'],
-          ['#2563eb', '#1e3a8a', '#dbeafe'],
-          ['#7c3aed', '#4c1d95', '#ede9fe'],
-          ['#f59e0b', '#b45309', '#fffbeb'],
-          ['#dc2626', '#7f1d1d', '#fee2e2']
+          ['#0e7490', '#083344', '#67e8f9'],
+          ['#1d4ed8', '#1e3a8a', '#bfdbfe'],
+          ['#6d28d9', '#4c1d95', '#ddd6fe'],
+          ['#b45309', '#78350f', '#fde68a'],
+          ['#be185d', '#831843', '#fbcfe8']
         ];
         const c = colors[s.variant % colors.length];
-        ctx.fillStyle = 'rgba(0,0,0,0.22)';
-        roundRect(ctx, -26, -46, 52, 36, 8, true, false);
+        ctx.fillStyle = 'rgba(0,0,0,0.28)';
+        roundRect(ctx, -26, -46, 52, 36, 9, true, false);
         const sg = ctx.createLinearGradient(-26, -50, 26, -14);
-        sg.addColorStop(0, c[0]); sg.addColorStop(1, c[1]);
+        sg.addColorStop(0, c[1]); sg.addColorStop(1, '#081120');
         ctx.fillStyle = sg;
-        roundRect(ctx, -26, -50, 52, 36, 8, true, false);
-        ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1.5;
-        roundRect(ctx, -26, -50, 52, 36, 8, false, true);
+        roundRect(ctx, -26, -50, 52, 36, 9, true, false);
+        ctx.strokeStyle = c[0]; ctx.lineWidth = 2;
+        roundRect(ctx, -26, -50, 52, 36, 9, false, true);
         ctx.fillStyle = c[2];
-        ctx.font = 'bold 10px system-ui, sans-serif';
+        ctx.font = `800 9px ${FONT}`;
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        this._wrapText(ctx, texts[s.variant % texts.length], 0, -35, 46, 12);
-        ctx.fillStyle = 'rgba(255,255,255,0.85)';
-        roundRect(ctx, -16, -21, 32, 2, 1, true, false);
+        this._wrapText(ctx, texts[s.variant % texts.length], 0, -37, 46, 12);
+        ctx.fillStyle = c[0];
+        roundRect(ctx, -16, -22, 32, 3, 1.5, true, false);
       } else {
         // señales de tránsito (una a la vez, variada)
         const v = s.variant % 6;
@@ -431,8 +599,8 @@
       return e;
     }
 
-    _msg(text) {
-      this.messages.push({ text, ttl: 2600 });
+    _msg(text, color) {
+      this.messages.push({ text, color: color || '#60a5fa', ttl: 2600 });
     }
 
     _endTutorial() {
@@ -468,22 +636,29 @@
       // shuffle
       for (let i = lanes.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [lanes[i], lanes[j]] = [lanes[j], lanes[i]]; }
 
-      const difficulty = Math.min(1, this.distance / 9000); // 0..1 (sube más rápido)
-      const maxBlock = difficulty > 0.35 ? 2 : 1; // antes puede haber 2 carriles bloqueados
-      const blockCount = 1 + (Math.random() < (0.15 + difficulty * 0.65) ? (maxBlock - 1) : 0);
+      const difficulty = Math.min(1, this.distance / 12000); // 0..1 (sube con la distancia)
+      const maxBlock = difficulty > 0.3 ? 2 : 1; // antes puede haber 2 carriles bloqueados
+      const blockCount = 1 + (Math.random() < (0.18 + difficulty * 0.62) ? (maxBlock - 1) : 0);
       const blocked = new Set(lanes.slice(0, Math.min(blockCount, cfg.LANES - 1))); // siempre deja >=1 libre
 
       for (const lane of blocked) {
         const type = this._pickObstacle(difficulty);
-        this.entities.push(this._makeEntity(type, lane, -120 - rand(0, 60)));
+        const y = -120 - rand(0, 60);
+        this.entities.push(this._makeEntity(type, lane, y));
+        // Convoy: segundo camión en el MISMO carril (nunca ocupa más carriles)
+        if ((type === TYPES.TRUCK || type === TYPES.TANK) && difficulty > 0.15 && Math.random() < 0.22) {
+          this.entities.push(this._makeEntity(TYPES.TRUCK, lane, y - 200));
+        }
       }
 
-      // Maybe spawn a pickup in a free lane
-      if (Math.random() < 0.45) {
-        const free = lanes.filter(l => !blocked.has(l));
-        if (free.length) {
-          const pType = this._pickPickup();
-          this.entities.push(this._makeEntity(pType, choice(free), -160 - rand(0, 120)));
+      // Recompensa en un carril libre (pickup variado o hilera de monedas)
+      const free = lanes.filter(l => !blocked.has(l));
+      if (free.length && Math.random() < 0.6) {
+        const lane = choice(free);
+        if (Math.random() < 0.28) {
+          for (let i = 0; i < 3; i++) this.entities.push(this._makeEntity(TYPES.COIN, lane, -170 - rand(0, 30) - i * 46));
+        } else {
+          this.entities.push(this._makeEntity(this._pickPickup(), lane, -160 - rand(0, 120)));
         }
       }
     }
@@ -506,7 +681,8 @@
 
     loop(ts) {
       if (this.state === 'idle') { this._raf = null; return; }
-      if (this.state === 'paused' || this.state === 'over') { this.render(); this._raf = requestAnimationFrame(this.loop); return; }
+      // En pausa / fin: un solo render y se detiene el bucle (ahorra batería y evita jank bajo el overlay)
+      if (this.state === 'paused' || this.state === 'over') { this.render(); this._raf = null; return; }
       if (!this._lastTs) this._lastTs = ts;
       const dt = Math.min(0.05, (ts - this._lastTs) / 1000); // cap delta
       this._lastTs = ts;
@@ -547,6 +723,25 @@
       this.distance += worldSpeed * dt;
       // scroll continuo hacia ADELANTE; el módulo se aplica solo al dibujar
       this.lineOffset += worldSpeed * dt;
+      this.time += dt;
+      if (this.flash > 0) this.flash = Math.max(0, this.flash - dt * 2.4);
+      if (this.comboTimer > 0) {
+        this.comboTimer -= dt;
+        if (this.comboTimer <= 0) this._resetCombo();
+      }
+      this._updateEngine();
+
+      // Hitos cada 500 m: bonus, aviso y chispa visual
+      if (this.state === 'running' && this.distance >= this.nextMilestone) {
+        const meters = Math.round(this.nextMilestone / 10);
+        const bonus = 25;
+        this.score += bonus;
+        this._msg(`¡${meters} m! +${bonus}`, PALETTE.cyan);
+        this._addFloater(p.x, p.y - 62, `¡${meters} m!`, PALETTE.cyan, 18);
+        this.flash = 0.16; this.flashColor = PALETTE.cyan;
+        this._sfx('milestone');
+        this.nextMilestone += 5000;
+      }
 
       // Corazón: solo se intenta cada cierta distancia Y solo si ya perdiste una vida.
       // Cuantas menos vidas tengas, más probabilidad de que aparezca.
@@ -560,14 +755,15 @@
             !e.dead && e.lane === l && e.y < 60 && this._isObstacle(e)));
           if (!lanes.length) lanes = [0, 1, 2];
           this.entities.push(this._makeEntity(TYPES.HEART, choice(lanes), -150));
-          this._msg('¡Un corazón viene en camino!');
+          this._msg('¡Un corazón viene en camino!', PALETTE.pink);
+          this._sfx('heart');
         }
       }
 
       // Animación suave de cambio de carril (lerp) + inclinación
-      const lerpFactor = 1 - Math.exp(-14 * dt);
+      const lerpFactor = 1 - Math.exp(-20 * dt);
       p.x += (p.targetX - p.x) * lerpFactor;
-      p.tilt += (-p.tilt) * Math.min(1, dt * 8);
+      p.tilt += (-p.tilt) * Math.min(1, dt * 10);
       p.bob += dt * (p.slow > 0 ? 5 : 9);
 
       // Estela del auto (más intensa en salto/rampa)
@@ -576,10 +772,13 @@
         this._trailTimer -= dt;
         if (this._trailTimer <= 0) {
           const jumping = p.jump > 0;
-          this.player.trail.push({ x: p.x + rand(-6, 6), y: p.y + 36, r: rand(3, jumping ? 8 : 6), a: jumping ? 0.75 : 0.55, vy: rand(20, 50), color: jumping ? '#c4b5fd' : '#94a3b8' });
+          const hot = this.speed > cfg.BASE_SPEED * 1.45 || this.multiplier > 1;
+          const baseColor = jumping ? '#c4b5fd' : (p.shield > 0 ? '#67e8f9' : (hot ? '#38bdf8' : '#94a3b8'));
+          this.player.trail.push({ x: p.x + rand(-6, 6), y: p.y + 36, r: rand(3, jumping ? 8 : 6), a: jumping ? 0.75 : 0.55, vy: rand(20, 50), color: baseColor });
           if (jumping) this.player.trail.push({ x: p.x + rand(-10, 10), y: p.y + 30, r: rand(2, 5), a: 0.6, vy: rand(30, 80), color: '#fde68a' });
-          if (this.player.trail.length > 40) this.player.trail.shift();
-          this._trailTimer = jumping ? 0.018 : 0.03;
+          if (hot && !jumping && Math.random() < 0.5) this.player.trail.push({ x: p.x + rand(-14, 14), y: p.y + 38, r: rand(1.5, 3), a: 0.5, vy: rand(40, 90), color: '#7dd3fc' });
+          if (this.player.trail.length > 48) this.player.trail.shift();
+          this._trailTimer = jumping ? 0.018 : (hot ? 0.022 : 0.03);
         }
       }
       for (const t of this.player.trail) { t.y += (60 + worldSpeed * 0.15) * dt; t.a -= dt * 1.4; t.r += dt * 4; }
@@ -626,6 +825,18 @@
       for (const e of this.entities) {
         e.y += worldSpeed * dt;
         if (e.y > this.h + 140) e.dead = true;
+        // Roce: obstáculo que pasa por un carril contiguo sin tocarte = combo
+        if (this.state === 'running' && !e.dead && !e.passed && this._isObstacle(e) && e.y > p.y + 60) {
+          e.passed = true;
+          if (e.lane !== p.lane) {
+            const mult = this._addCombo();
+            const pts = 10 * mult;
+            this.score += pts;
+            this._addFloater(p.x + (e.lane < p.lane ? -26 : 26), p.y - 10, `+${pts}`, '#bae6fd', 15);
+            this._sfx('near');
+            this._spawnBurst(p.x + (e.lane < p.lane ? -22 : 22), p.y + 20, '#bae6fd', 4);
+          }
+        }
       }
 
       // collisions (si estás volando, los obstáculos NO se tocan: se sobrevuelan)
@@ -642,10 +853,14 @@
             obstacleUnder = true;
             if (!e.flown) { // contar una sola vez por obstáculo, sin moverlo
               e.flown = true;
-              this.score += 80;
+              const mult = this._addCombo();
+              const pts = 80 * mult;
+              this.score += pts;
               this._spawnBurst(px, py - 8, '#c4b5fd', 10);
               this._spawnBurst(px, py - 8, '#fde68a', 6);
-              this._msg('¡Sobrevolaste el obstáculo! +80');
+              this._addFloater(px, py - 46, `+${pts}`, '#ddd6fe', 17);
+              this._msg(`¡Sobrevolaste el obstáculo! +${pts}`, PALETTE.violet);
+              this._sfx('near');
             }
           } else {
             this._handleCollision(e);
@@ -688,9 +903,14 @@
       // Un solo cartel/señal, también a velocidad de carretera
       this.roadSign.y += worldSpeed * dt;
       if (this.roadSign.y > this.h + 90) this.roadSign = this._newRoadSign(-90 - rand(0, 180));
-      // messages
+      // messages y textos flotantes
       this.messages.forEach(m => m.ttl -= dt * 1000);
       this.messages = this.messages.filter(m => m.ttl > 0);
+      for (const f of this.floaters) {
+        f.y -= dt * 52;
+        f.life -= dt;
+      }
+      this.floaters = this.floaters.filter(f => f.life > 0);
 
       this._emitHud();
     }
@@ -705,36 +925,78 @@
       if ([TYPES.SHIELD, TYPES.BOOST, TYPES.RAMP, TYPES.COIN, TYPES.HEART].includes(e.type)) {
         e.dead = true;
         if (e.tutorialMark) this.tutorialPicked = true;
-        if (e.type === TYPES.SHIELD) { p.shield = 6; this.score += 25; this._spawnBurst(ex, e.y, '#22d3ee', 14); this._msg('¡Escudo activado!'); }
-        else if (e.type === TYPES.BOOST) { this.score += 120; this._spawnBurst(ex, e.y, '#f472b6', 14); this._msg('+120 puntos'); }
-        else if (e.type === TYPES.RAMP) {
+        if (e.type === TYPES.SHIELD) {
+          const mult = this._addCombo();
+          const pts = 25 * mult;
+          p.shield = 6;
+          this.score += pts;
+          this.flash = 0.14; this.flashColor = PALETTE.cyan;
+          this._spawnBurst(ex, e.y, PALETTE.cyan, 14);
+          this._addFloater(p.x, p.y - 54, `ESCUDO +${pts}`, PALETTE.cyan, 15);
+          this._msg('¡Escudo activado!', PALETTE.cyan);
+          this._sfx('shield');
+        } else if (e.type === TYPES.BOOST) {
+          const mult = this._addCombo();
+          const pts = 120 * mult;
+          this.score += pts;
+          this.flash = 0.12; this.flashColor = PALETTE.pink;
+          this._spawnBurst(ex, e.y, PALETTE.pink, 16);
+          this._addFloater(p.x, p.y - 54, `+${pts}`, PALETTE.pink, 19);
+          this._msg(`+${pts} puntos`, PALETTE.pink);
+          this._sfx('boost');
+        } else if (e.type === TYPES.RAMP) {
+          const mult = this._addCombo();
+          const pts = 80 * mult;
           p.jump = p.jumpMax = cfg.JUMP_DURATION; // tiempo en el aire (sobrevuela obstáculos)
           p.jumpBoost = 0.18;                     // animación de despegue
-          this.score += 80;
+          this.score += pts;
           this.shake = 0.12;
-          this._spawnBurst(ex, e.y, '#a78bfa', 24);
+          this.flash = 0.14; this.flashColor = PALETTE.violet;
+          this._spawnBurst(ex, e.y, PALETTE.violet, 24);
           this._spawnBurst(ex, e.y, '#fde68a', 12);
           this._spawnBurst(p.x, p.y + 10, '#e9d5ff', 10);
-          this._msg('¡Rampa! ¡Vas volando!');
-        }
-        else if (e.type === TYPES.COIN) { this.score += 50; this._spawnBurst(ex, e.y, '#facc15', 10); }
-        else if (e.type === TYPES.HEART) {
+          this._addFloater(p.x, p.y - 54, `RAMPA +${pts}`, PALETTE.violet, 16);
+          this._msg('¡Rampa! ¡Vas volando!', PALETTE.violet);
+          this._sfx('ramp');
+        } else if (e.type === TYPES.COIN) {
+          const mult = this._addCombo();
+          const pts = 50 * mult;
+          this.score += pts;
+          this._spawnBurst(ex, e.y, '#facc15', 12);
+          this._addFloater(p.x, p.y - 50, `+${pts}`, '#fde68a', 16);
+          this._sfx('coin');
+        } else if (e.type === TYPES.HEART) {
+          const mult = this._addCombo();
           if (this.lives < cfg.LIVES) {
+            const pts = 50 * mult;
             this.lives += 1;
-            this.score += 50;
-            this._spawnBurst(ex, e.y, '#ef4444', 18);
+            this.score += pts;
+            this.flash = 0.16; this.flashColor = PALETTE.pink;
+            this._spawnBurst(ex, e.y, PALETTE.red, 18);
             this._spawnBurst(ex, e.y, '#fecdd3', 10);
-            this._msg('¡Vida recuperada! ❤️');
+            this._addFloater(p.x, p.y - 54, `+1 VIDA`, '#fda4af', 18);
+            this._msg('¡Vida recuperada! ❤️', PALETTE.pink);
+            this._sfx('heart');
             this._emitHud();
           } else {
-            this.score += 25;
+            const pts = 25 * mult;
+            this.score += pts;
             this._spawnBurst(ex, e.y, '#f9a8d4', 10);
-            this._msg('Corazón: +25 puntos');
+            this._addFloater(p.x, p.y - 50, `+${pts}`, '#f9a8d4', 16);
+            this._msg(`Corazón: +${pts} puntos`, PALETTE.pink);
+            this._sfx('heart');
           }
         }
         return;
       }
-      if (p.shield > 0) { p.shield = 0; e.dead = true; this.invuln = 1; this._spawnBurst(ex, e.y, '#67e8f9', 18); this._msg('El escudo absorbió el golpe.'); return; }
+      if (p.shield > 0) {
+        p.shield = 0; e.dead = true; this.invuln = 1;
+        this.flash = 0.16; this.flashColor = PALETTE.cyan;
+        this._spawnBurst(ex, e.y, '#67e8f9', 18);
+        this._msg('El escudo absorbió el golpe.', PALETTE.cyan);
+        this._sfx('shield');
+        return;
+      }
       if (this.invuln > 0) return;
 
       if (e.type === TYPES.POTHOLE) {
@@ -743,8 +1005,12 @@
         this.score = Math.max(0, this.score - 40);
         this.invuln = 0.6;
         this.shake = 0.35;
+        this._resetCombo();
+        this.flash = 0.18; this.flashColor = PALETTE.amber;
         this._spawnBurst(ex, e.y, '#9ca3af', 10);
-        this._msg('¡Bache! -40 puntos y pierdes velocidad.');
+        this._addFloater(p.x, p.y - 46, '-40', PALETTE.amber, 17);
+        this._msg('¡Bache! -40 puntos y pierdes velocidad.', PALETTE.amber);
+        this._sfx('pothole');
         return;
       }
 
@@ -752,11 +1018,14 @@
       e.dead = true;
       this.lives -= 1;
       this.invuln = 1.5;
-      this.combo = 0;
-      this.shake = 0.5;
+      this._resetCombo();
+      this.shake = 0.55;
+      this.flash = 0.28; this.flashColor = PALETTE.red;
       this._spawnBurst(ex, e.y, '#fb923c', 18);
       this._spawnBurst(ex, e.y, '#fef08a', 10);
-      this._msg('¡Choque! -1 vida');
+      this._addFloater(p.x, p.y - 46, '-1 VIDA', '#fca5a5', 18);
+      this._msg('¡Choque! -1 vida', PALETTE.red);
+      this._sfx('crash');
       if (this.lives <= 0) {
         this.lives = 0;
         this._gameOver('crash');
@@ -765,12 +1034,15 @@
 
     _gameOver(reason) {
       this.state = 'over';
+      this._updateEngine();
+      this._sfx('over');
       this._emitHud();
       this.onGameOver({
         score: Math.floor(this.score),
         distance: Math.floor(this.distance / 10),
         mode: this.mode,
-        reason
+        reason,
+        maxCombo: this.comboMax || 0
       });
     }
 
@@ -779,13 +1051,21 @@
       const level = this.distance < 4000 ? 'Fácil'
         : this.distance < 12000 ? 'Medio'
         : this.distance < 24000 ? 'Difícil' : 'Extremo';
-      this.onHud({
+      const payload = {
         score: Math.floor(this.score),
         distance: Math.floor(this.distance / 10),
         lives: this.lives,
         level,
+        speedKmh: Math.round(this.speed * 0.36),
+        multiplier: this.multiplier,
         state: this.state
-      });
+      };
+      // No tocar el DOM en cada frame: solo cuando algo cambia (o cada 0.25 s)
+      const key = payload.score + '|' + payload.distance + '|' + payload.lives + '|' + payload.level + '|' + payload.speedKmh + '|' + payload.multiplier + '|' + payload.state;
+      if (key === this._lastHudKey && this.time - this._lastHudT < 0.25) return;
+      this._lastHudKey = key;
+      this._lastHudT = this.time;
+      this.onHud(payload);
     }
 
     render() {
@@ -793,71 +1073,100 @@
       const w = this.w, h = this.h;
       ctx.clearRect(0, 0, w, h);
 
+      const speedRatio = clamp((this.speed - cfg.BASE_SPEED) / (cfg.MAX_SPEED - cfg.BASE_SPEED), 0, 1);
+      const zoom = 1 + speedRatio * 0.04 + (this.player.jump > 0 ? 0.015 : 0);
+
       ctx.save();
-      // camera shake on impact (solo horizontal: nunca parece que el auto retrocede)
+      // sacudida de cámara en impactos
       if (this.shake > 0) {
-        const mag = this.shake * 8;
-        ctx.translate(rand(-mag, mag), 0);
+        const mag = this.shake * 10;
+        ctx.translate(rand(-mag, mag), rand(-mag, mag) * 0.7);
       }
+      // leve zoom con la velocidad (cámara viva, sin tocar la lógica)
+      ctx.translate(w / 2, h * 0.62);
+      ctx.scale(zoom, zoom);
+      ctx.translate(-w / 2, -h * 0.62);
 
-      // background grass gradient
+      // ---- terreno nocturno (paleta coherente con logo y UI: azul/violeta/cian)
       const g = ctx.createLinearGradient(0, 0, 0, h);
-      g.addColorStop(0, '#1a5c34');
-      g.addColorStop(1, '#0f3d23');
+      g.addColorStop(0, '#0a1a2e');
+      g.addColorStop(0.55, '#08182a');
+      g.addColorStop(1, '#050b16');
       ctx.fillStyle = g;
-      ctx.fillRect(-10, -10, w + 20, h + 20);
+      ctx.fillRect(-20, -20, w + 40, h + 40);
 
-      // franjas suaves de pasto (ciclo 120, mismo scroll que la carretera)
-      ctx.fillStyle = 'rgba(255,255,255,0.03)';
-      const grassStep = 120;
+      // franjas de terreno (scroll principal)
+      const grassStep = 112;
       const grassOff = ((this.lineOffset % grassStep) + grassStep) % grassStep;
+      ctx.fillStyle = 'rgba(56,189,248,0.045)';
       for (let y = -grassStep + grassOff; y < h + grassStep; y += grassStep) {
-        ctx.fillRect(0, y, w, 46);
+        ctx.fillRect(0, y, w, 44);
       }
+      // capa de parallax más rápida (sensación de cercanía)
+      const pxStep = 86;
+      const pxOff = (((this.lineOffset * 1.45) % pxStep) + pxStep) % pxStep;
+      ctx.fillStyle = 'rgba(167,139,250,0.055)';
+      for (let y = -pxStep + pxOff; y < h + pxStep; y += pxStep) {
+        ctx.fillRect(0, y, w, 6);
+      }
+      // neón lateral suave
+      const sideGlow = ctx.createLinearGradient(0, 0, w, 0);
+      sideGlow.addColorStop(0, 'rgba(34,211,238,0.08)');
+      sideGlow.addColorStop(0.5, 'rgba(0,0,0,0)');
+      sideGlow.addColorStop(1, 'rgba(167,139,250,0.08)');
+      ctx.fillStyle = sideGlow;
+      ctx.fillRect(0, 0, w, h);
 
-      // road
+      // ---- carretera
       const r = this.road;
       const rg = ctx.createLinearGradient(r.x, 0, r.x + r.w, 0);
-      rg.addColorStop(0, '#343a44');
-      rg.addColorStop(0.5, '#555d69');
-      rg.addColorStop(1, '#343a44');
+      rg.addColorStop(0, '#111c2e');
+      rg.addColorStop(0.5, '#1f2e47');
+      rg.addColorStop(1, '#111c2e');
       ctx.fillStyle = rg;
-      roundRect(ctx, r.x, -10, r.w, h + 20, 6, true, false);
-      // textura suave de asfalto (scroll continuo, sin saltos)
-      ctx.fillStyle = 'rgba(255,255,255,0.025)';
-      const texStep = 40;
-      const texOff = ((this.lineOffset % texStep) + texStep) % texStep;
-      for (let ty = -texStep + texOff; ty < h + texStep; ty += texStep) {
-        ctx.fillRect(r.x + 8, ty, r.w - 16, 1);
-      }
+      roundRect(ctx, r.x, -10, r.w, h + 20, 10, true, false);
 
-      // Hombros rojo/blanco: ciclo COMPLETO de 120px (rojo + blanco).
-      // Recortados a la pista: no aparecen "luces" flotando sobre el pasto al arrancar.
+      // textura de asfalto (bandas con scroll continuo)
+      const texStep = 48;
+      const texOff = ((this.lineOffset % texStep) + texStep) % texStep;
+      ctx.fillStyle = 'rgba(148,197,255,0.05)';
+      for (let ty = -texStep + texOff; ty < h + texStep; ty += texStep) {
+        ctx.fillRect(r.x + 10, ty, r.w - 20, 2);
+      }
+      ctx.fillStyle = 'rgba(0,0,0,0.12)';
+      for (let ty = -texStep + texOff + 22; ty < h + texStep; ty += texStep) {
+        ctx.fillRect(r.x + 14, ty, r.w - 28, 8);
+      }
+      // bordes de pista con brillo cian
+      ctx.strokeStyle = 'rgba(56,189,248,0.5)';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(r.x + 1, 0); ctx.lineTo(r.x + 1, h); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(r.x + r.w - 1, 0); ctx.lineTo(r.x + r.w - 1, h); ctx.stroke();
+
+      // Hombros cian/violeta sobre azul oscuro (scroll completo, mismo ritmo que la pista)
       ctx.save();
       ctx.beginPath();
-      ctx.rect(r.x - 10, 0, r.w + 20, h);
+      ctx.rect(r.x - 12, 0, r.w + 24, h);
       ctx.clip();
-      const cycle = 120;
+      const cycle = 80;
       const phase = ((this.lineOffset % cycle) + cycle) % cycle;
       for (let y = -cycle + phase; y < h + cycle; y += cycle) {
-        // lado izquierdo: rojo arriba, blanco abajo
-        ctx.fillStyle = '#ef4444';
-        roundRect(ctx, r.x - 8, y, 8, 30, 2, true, false);
-        ctx.fillStyle = '#f3f4f6';
-        roundRect(ctx, r.x - 8, y + 30, 8, 30, 2, true, false);
-        // lado derecho: fase opuesta (blanco arriba, rojo abajo)
-        ctx.fillStyle = '#f3f4f6';
-        roundRect(ctx, r.x + r.w, y, 8, 30, 2, true, false);
-        ctx.fillStyle = '#ef4444';
-        roundRect(ctx, r.x + r.w, y + 30, 8, 30, 2, true, false);
+        ctx.fillStyle = 'rgba(56,189,248,0.92)';
+        roundRect(ctx, r.x - 9, y, 8, 34, 2, true, false);
+        ctx.fillStyle = 'rgba(15,23,42,0.92)';
+        roundRect(ctx, r.x - 9, y + 34, 8, 46, 2, true, false);
+        ctx.fillStyle = 'rgba(167,139,250,0.92)';
+        roundRect(ctx, r.x + r.w + 1, y, 8, 34, 2, true, false);
+        ctx.fillStyle = 'rgba(15,23,42,0.92)';
+        roundRect(ctx, r.x + r.w + 1, y + 34, 8, 46, 2, true, false);
       }
       ctx.restore();
 
-      // lane lines (dashed, animated) - ciclo 60
-      ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+      // líneas de carril discontinuas (scroll)
+      ctx.strokeStyle = 'rgba(226,232,240,0.9)';
       ctx.lineWidth = 4;
-      ctx.setLineDash([36, 24]);
-      ctx.lineCap = 'butt';
+      ctx.lineCap = 'round';
+      ctx.setLineDash([34, 26]);
       for (let i = 1; i < cfg.LANES; i++) {
         const x = r.x + i * r.laneW;
         ctx.beginPath();
@@ -867,27 +1176,35 @@
         ctx.stroke();
       }
       ctx.setLineDash([]);
+      ctx.lineCap = 'butt';
 
-      // subtle lane glow at player lane
+      // carril activo iluminado
       const activeX = r.x + this.player.lane * r.laneW;
       const lg = ctx.createLinearGradient(activeX, 0, activeX + r.laneW, 0);
       lg.addColorStop(0, 'rgba(96,165,250,0)');
-      lg.addColorStop(0.5, 'rgba(96,165,250,0.06)');
+      lg.addColorStop(0.5, 'rgba(96,165,250,0.08)');
       lg.addColorStop(1, 'rgba(96,165,250,0)');
       ctx.fillStyle = lg;
       ctx.fillRect(activeX, 0, r.laneW, h);
 
-      // speed lines
-      const speedRatio = clamp((this.speed - cfg.BASE_SPEED) / (cfg.MAX_SPEED - cfg.BASE_SPEED), 0, 1);
-      if (speedRatio > 0.15) {
-        ctx.strokeStyle = `rgba(255,255,255,${0.04 + speedRatio * 0.12})`;
-        ctx.lineWidth = 2;
-        for (let i = 0; i < 8; i++) {
-          const lx = r.x + 20 + (i * 47) % (r.w - 40);
-          const ly = ((i * 130 + this.lineOffset * 2) % (h + 120)) - 60;
-          ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(lx, ly + 30 + speedRatio * 30); ctx.stroke();
-        }
+      // ---- estelas de velocidad (siempre presentes, aumentan con la velocidad)
+      const streakCount = 18 + Math.floor(speedRatio * 16);
+      const streakSpeed = 1.5 + speedRatio * 1.5;
+      ctx.lineCap = 'round';
+      for (let i = 0; i < streakCount; i++) {
+        const rx = Math.abs(Math.sin(i * 12.9898 + 4.1) * 43758.5453) % 1;
+        const ry = Math.abs(Math.sin(i * 78.233 + 1.7) * 12543.21) % 1;
+        const lx = rx * w;
+        const len = 24 + speedRatio * 74 + (i % 4) * 10;
+        const ly = (((ry * (h + 200) + this.lineOffset * streakSpeed) % (h + 200)) - 100);
+        ctx.strokeStyle = `rgba(${i % 3 === 0 ? '125,211,252' : '226,232,240'},${0.05 + speedRatio * 0.22})`;
+        ctx.lineWidth = i % 5 === 0 ? 2.4 : 1.4;
+        ctx.beginPath();
+        ctx.moveTo(lx, ly);
+        ctx.lineTo(lx, ly + len);
+        ctx.stroke();
       }
+      ctx.lineCap = 'butt';
 
       // Escenario SIEMPRE visible: se dibuja sobre la pista y las franjas,
       // igual que en la carretera (el cartel nunca queda tapado por las rayas).
@@ -896,9 +1213,11 @@
 
       // player trail
       for (const t of this.player.trail) {
-        ctx.fillStyle = `rgba(148,163,184,${t.a * 0.35})`;
+        ctx.globalAlpha = clamp(t.a * 0.55, 0, 1);
+        ctx.fillStyle = t.color || '#94a3b8';
         ctx.beginPath(); ctx.arc(t.x, t.y, t.r, 0, Math.PI * 2); ctx.fill();
       }
+      ctx.globalAlpha = 1;
 
       // entities (sorted by y for depth)
       const sorted = this.entities.slice().sort((a, b) => a.y - b.y);
@@ -915,30 +1234,64 @@
       }
       ctx.globalAlpha = 1;
 
-      // vignette
+      // textos flotantes (puntos, combo, avisos)
+      for (const f of this.floaters) {
+        const a = clamp(f.life / f.maxLife, 0, 1);
+        ctx.save();
+        ctx.globalAlpha = a;
+        ctx.font = `900 ${f.size}px ${FONT}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(4,8,18,0.75)';
+        ctx.strokeText(f.text, f.x, f.y);
+        ctx.fillStyle = f.color;
+        ctx.fillText(f.text, f.x, f.y);
+        ctx.restore();
+      }
+
+      // viñeta + tinte de velocidad
       const vg = ctx.createRadialGradient(w / 2, h * 0.55, h * 0.2, w / 2, h * 0.55, h * 0.85);
       vg.addColorStop(0, 'rgba(0,0,0,0)');
-      vg.addColorStop(1, 'rgba(0,0,0,0.35)');
+      vg.addColorStop(1, `rgba(0,0,0,${0.34 + speedRatio * 0.12})`);
       ctx.fillStyle = vg;
       ctx.fillRect(0, 0, w, h);
+      if (speedRatio > 0.1) {
+        const eg = ctx.createLinearGradient(0, 0, w, 0);
+        eg.addColorStop(0, `rgba(34,211,238,${speedRatio * 0.16})`);
+        eg.addColorStop(0.25, 'rgba(34,211,238,0)');
+        eg.addColorStop(0.75, 'rgba(167,139,250,0)');
+        eg.addColorStop(1, `rgba(167,139,250,${speedRatio * 0.16})`);
+        ctx.fillStyle = eg;
+        ctx.fillRect(0, 0, w, h);
+      }
 
       ctx.restore();
 
-      // messages (outside shake)
+      // flash de impacto / recogida
+      if (this.flash > 0) {
+        ctx.save();
+        ctx.globalAlpha = Math.min(0.32, this.flash);
+        ctx.fillStyle = this.flashColor;
+        ctx.fillRect(0, 0, w, h);
+        ctx.restore();
+      }
+
+      // mensajes (fuera de la cámara)
       if (this.messages.length) {
         const msg = this.messages[this.messages.length - 1];
         ctx.save();
         ctx.globalAlpha = Math.min(1, msg.ttl / 400);
-        ctx.fillStyle = 'rgba(15,23,42,0.88)';
+        ctx.fillStyle = 'rgba(8,14,28,0.9)';
         const text = msg.text;
-        ctx.font = 'bold 16px system-ui, sans-serif';
+        ctx.font = `800 16px ${FONT}`;
         const tw = Math.min(w - 60, ctx.measureText(text).width);
-        const boxW = Math.min(w - 40, tw + 30);
+        const boxW = Math.min(w - 40, tw + 32);
         const x = (w - boxW) / 2;
-        roundRect(ctx, x, 18, boxW, 42, 10, true, false);
-        ctx.strokeStyle = '#3b82f6';
+        roundRect(ctx, x, 18, boxW, 42, 12, true, false);
+        ctx.strokeStyle = msg.color || PALETTE.blue;
         ctx.lineWidth = 1.5;
-        roundRect(ctx, x, 18, boxW, 42, 10, false, true);
+        roundRect(ctx, x, 18, boxW, 42, 12, false, true);
         ctx.fillStyle = '#e8eefc';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
@@ -950,14 +1303,14 @@
       if (this.state === 'tutorial' && this.tutorialHint) {
         ctx.save();
         const text = this.tutorialHint;
-        ctx.font = 'bold 14px system-ui, sans-serif';
+        ctx.font = `800 14px ${FONT}`;
         const boxW = Math.min(w - 28, ctx.measureText(text).width + 26);
         const bx = (w - boxW) / 2;
         const by = 68;
-        ctx.fillStyle = 'rgba(15,23,42,0.94)';
-        roundRect(ctx, bx, by, boxW, 40, 10, true, false);
-        ctx.strokeStyle = '#a78bfa'; ctx.lineWidth = 1.5;
-        roundRect(ctx, bx, by, boxW, 40, 10, false, true);
+        ctx.fillStyle = 'rgba(8,14,28,0.94)';
+        roundRect(ctx, bx, by, boxW, 40, 12, true, false);
+        ctx.strokeStyle = PALETTE.violet; ctx.lineWidth = 1.5;
+        roundRect(ctx, bx, by, boxW, 40, 12, false, true);
         ctx.fillStyle = '#ede9fe'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         this._wrapText(ctx, text, w / 2, by + 20, boxW - 18, 16);
 
@@ -965,12 +1318,47 @@
           const tx = laneX(this.tutorialTarget, this.road);
           const pulse = 0.65 + Math.sin(Date.now() * 0.006) * 0.3;
           ctx.globalAlpha = pulse;
-          ctx.fillStyle = '#facc15';
+          ctx.fillStyle = PALETTE.amber;
           ctx.beginPath();
-          ctx.moveTo(tx, 116); ctx.lineTo(tx - 11, 136); ctx.lineTo(tx + 11, 136);
+          ctx.moveTo(tx, 116 + Math.sin(Date.now() * 0.008) * 4); ctx.lineTo(tx - 11, 136); ctx.lineTo(tx + 11, 136);
           ctx.closePath(); ctx.fill();
           ctx.strokeStyle = '#fde68a'; ctx.lineWidth = 2; ctx.stroke();
         }
+        ctx.restore();
+      }
+
+      // velocímetro + combo (HUD dentro del canvas)
+      if (this.state === 'running' || this.state === 'tutorial' || this.state === 'paused') {
+        const kmh = Math.round(this.speed * 0.36);
+        const comboActive = this.combo > 0 && this.state !== 'tutorial';
+        const label = comboActive ? `${kmh} km/h  ·  x${this.multiplier}` : `${kmh} km/h`;
+        ctx.save();
+        ctx.font = `800 13px ${FONT}`;
+        const tw = ctx.measureText(label).width;
+        const pw = Math.max(128, tw + 34);
+        const ph = 30;
+        const px0 = (w - pw) / 2;
+        const py0 = h - ph - 12;
+        ctx.fillStyle = 'rgba(6,12,24,0.8)';
+        roundRect(ctx, px0, py0, pw, ph, 15, true, false);
+        ctx.strokeStyle = comboActive ? 'rgba(251,191,36,0.65)' : 'rgba(56,189,248,0.42)';
+        ctx.lineWidth = 1.5;
+        roundRect(ctx, px0, py0, pw, ph, 15, false, true);
+        const bw = pw - 24;
+        const bx = px0 + 12, by = py0 + ph - 8;
+        ctx.fillStyle = 'rgba(148,163,184,0.25)';
+        roundRect(ctx, bx, by, bw, 3, 1.5, true, false);
+        const barGrad = ctx.createLinearGradient(bx, 0, bx + bw, 0);
+        barGrad.addColorStop(0, PALETTE.cyan);
+        barGrad.addColorStop(0.6, PALETTE.blue);
+        barGrad.addColorStop(1, PALETTE.pink);
+        ctx.fillStyle = barGrad;
+        const fillW = Math.max(4, bw * clamp(this.speed / (cfg.MAX_SPEED + 120), 0, 1));
+        roundRect(ctx, bx, by, fillW, 3, 1.5, true, false);
+        ctx.fillStyle = comboActive ? '#fde68a' : '#e2e8f0';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, w / 2, py0 + 10);
         ctx.restore();
       }
 
@@ -979,7 +1367,7 @@
         ctx.fillStyle = 'rgba(0,0,0,0.45)';
         ctx.fillRect(0, 0, w, h);
         ctx.fillStyle = '#fff';
-        ctx.font = 'bold 34px system-ui, sans-serif';
+        ctx.font = `900 34px ${FONT}`;
         ctx.textAlign = 'center';
         ctx.fillText('PAUSA', w / 2, h / 2);
       }
@@ -1005,6 +1393,20 @@
       const lift = arc * cfg.JUMP_HEIGHT;              // altura visual
       const y = groundY - lift;                        // posición elevada del auto
       const boostScale = 1 + (p.jumpBoost > 0 ? (p.jumpBoost / 0.18) * 0.12 : 0);
+
+      // haces de luz de los faros (ambiente nocturno)
+      if (!jumping && this.state !== 'idle') {
+        ctx.save();
+        const beam = ctx.createLinearGradient(0, y - 38, 0, y - 132);
+        beam.addColorStop(0, 'rgba(254,249,195,0.15)');
+        beam.addColorStop(1, 'rgba(254,249,195,0)');
+        ctx.fillStyle = beam;
+        ctx.beginPath();
+        ctx.moveTo(x - 18, y - 38); ctx.lineTo(x + 8, y - 38);
+        ctx.lineTo(x + 36, y - 132); ctx.lineTo(x - 46, y - 132);
+        ctx.closePath(); ctx.fill();
+        ctx.restore();
+      }
 
       ctx.save();
       if (jumping) {
@@ -1308,35 +1710,71 @@
           break;
         }
         case TYPES.SHIELD: {
-          glowCircle(ctx, 0, 0, 20, '#22d3ee');
-          ctx.strokeStyle = '#a5f3fc'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, 0, 13, 0, Math.PI * 2); ctx.stroke();
-          ctx.fillStyle = '#ecfeff'; ctx.font = 'bold 15px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('S', 0, 1);
+          const pulse = 0.5 + 0.5 * Math.sin(this.time * 5);
+          ctx.save();
+          ctx.translate(0, Math.sin(this.time * 4 + 0.5) * 2);
+          glowCircle(ctx, 0, 0, 15 + pulse * 2, PALETTE.cyan);
+          ctx.fillStyle = '#0e7490'; ctx.beginPath(); ctx.arc(0, 0, 18, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = `rgba(165,243,252,${0.55 + pulse * 0.4})`; ctx.lineWidth = 2.5;
+          ctx.beginPath(); ctx.arc(0, 0, 18, 0, Math.PI * 2); ctx.stroke();
+          ctx.fillStyle = '#ecfeff';
+          ctx.beginPath();
+          ctx.moveTo(0, -10); ctx.lineTo(8, -6); ctx.lineTo(8, 2);
+          ctx.quadraticCurveTo(8, 8, 0, 11); ctx.quadraticCurveTo(-8, 8, -8, 2);
+          ctx.lineTo(-8, -6); ctx.closePath(); ctx.fill();
+          ctx.restore();
           break;
         }
         case TYPES.BOOST: {
-          glowCircle(ctx, 0, 0, 20, '#f472b6');
-          ctx.fillStyle = '#fdf2f8'; ctx.font = 'bold 18px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('+', 0, 1);
+          const pulse = 0.5 + 0.5 * Math.sin(this.time * 5 + 1);
+          ctx.save();
+          ctx.translate(0, Math.sin(this.time * 4 + 1.5) * 2);
+          glowCircle(ctx, 0, 0, 15 + pulse * 2, PALETTE.pink);
+          ctx.fillStyle = '#9d174d'; ctx.beginPath(); ctx.arc(0, 0, 18, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = `rgba(251,207,232,${0.55 + pulse * 0.4})`; ctx.lineWidth = 2.5;
+          ctx.beginPath(); ctx.arc(0, 0, 18, 0, Math.PI * 2); ctx.stroke();
+          ctx.fillStyle = '#fff1f2';
+          ctx.beginPath();
+          ctx.moveTo(2, -11); ctx.lineTo(-7, 1); ctx.lineTo(-1, 1); ctx.lineTo(-3, 11);
+          ctx.lineTo(7, -2); ctx.lineTo(1, -2); ctx.closePath(); ctx.fill();
+          ctx.restore();
           break;
         }
         case TYPES.RAMP: {
-          const g = ctx.createLinearGradient(0, -24, 0, 24); g.addColorStop(0, '#a78bfa'); g.addColorStop(1, '#6d28d9');
+          const pulse = 0.5 + 0.5 * Math.sin(this.time * 5 + 2);
+          ctx.save();
+          ctx.translate(0, Math.sin(this.time * 4 + 2.5) * 2);
+          ctx.shadowColor = PALETTE.violet; ctx.shadowBlur = 10;
+          const g = ctx.createLinearGradient(0, -24, 0, 24); g.addColorStop(0, '#c4b5fd'); g.addColorStop(1, '#6d28d9');
           ctx.fillStyle = g;
           ctx.beginPath(); ctx.moveTo(-26, 26); ctx.lineTo(26, 26); ctx.lineTo(18, -26); ctx.lineTo(-18, -26); ctx.closePath(); ctx.fill();
-          ctx.fillStyle = '#ddd6fe';
+          ctx.shadowBlur = 0;
+          ctx.fillStyle = '#f5f3ff';
           ctx.fillRect(-14, -12, 28, 5); ctx.fillRect(-11, 0, 22, 5); ctx.fillRect(-9, 12, 18, 5);
-          ctx.strokeStyle = '#c4b5fd'; ctx.lineWidth = 1; ctx.stroke();
+          ctx.strokeStyle = `rgba(237,233,254,${0.55 + pulse * 0.4})`; ctx.lineWidth = 2; ctx.stroke();
           label(ctx, 'RAMPA', '#f5f3ff');
+          ctx.restore();
           break;
         }
         case TYPES.COIN: {
-          glowCircle(ctx, 0, 0, 16, '#facc15');
+          const pulse = 0.5 + 0.5 * Math.sin(this.time * 6 + 0.7);
+          ctx.save();
+          ctx.translate(0, Math.sin(this.time * 5 + 0.3) * 1.5);
+          glowCircle(ctx, 0, 0, 13 + pulse * 2, '#facc15');
           ctx.fillStyle = '#fde68a'; ctx.beginPath(); ctx.arc(0, 0, 13, 0, Math.PI * 2); ctx.fill();
-          ctx.strokeStyle = '#ca8a04'; ctx.lineWidth = 2; ctx.stroke();
-          ctx.fillStyle = '#713f12'; ctx.font = 'bold 15px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('$', 0, 1);
+          ctx.strokeStyle = '#ca8a04'; ctx.lineWidth = 2.5; ctx.stroke();
+          ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.arc(0, 0, 8.5, -2.2, -1.1); ctx.stroke();
+          ctx.fillStyle = '#713f12'; ctx.font = `900 15px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('$', 0, 1);
+          ctx.restore();
           break;
         }
         case TYPES.HEART: {
-          glowCircle(ctx, 0, 0, 20, '#ef4444');
+          const pulse = 0.5 + 0.5 * Math.sin(this.time * 6);
+          ctx.save();
+          ctx.translate(0, Math.sin(this.time * 5 + 0.9) * 2);
+          ctx.scale(1 + pulse * 0.06, 1 + pulse * 0.06);
+          glowCircle(ctx, 0, 0, 18 + pulse * 3, PALETTE.red);
           ctx.fillStyle = '#fecdd3';
           ctx.beginPath();
           ctx.moveTo(0, 13);
@@ -1345,6 +1783,7 @@
           ctx.closePath();
           ctx.fill();
           ctx.strokeStyle = '#be123c'; ctx.lineWidth = 2; ctx.stroke();
+          ctx.restore();
           break;
         }
       }
@@ -1366,7 +1805,7 @@
 
   function label(ctx, text, color) {
     ctx.fillStyle = color;
-    ctx.font = 'bold 9px system-ui, sans-serif';
+    ctx.font = `800 9px ${FONT}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(text, 0, -2);
@@ -1389,7 +1828,7 @@
   function glowCircle(ctx, x, y, radius, color) {
     ctx.save();
     ctx.shadowColor = color;
-    ctx.shadowBlur = 14;
+    ctx.shadowBlur = 10;
     ctx.fillStyle = color;
     ctx.beginPath();
     ctx.arc(x, y, radius, 0, Math.PI * 2);
