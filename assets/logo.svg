@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Truck Racing">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1e3a8a"/>
+      <stop offset="0.55" stop-color="#4c1d95"/>
+      <stop offset="1" stop-color="#0b1220"/>
+    </linearGradient>
+    <linearGradient id="truck" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fb923c"/>
+      <stop offset="1" stop-color="#c2410c"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="42%" r="55%">
+      <stop offset="0" stop-color="#60a5fa" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#60a5fa" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#000" flood-opacity="0.45"/>
+    </filter>
+  </defs>
+
+  <rect width="512" height="512" rx="96" fill="url(#bg)"/>
+  <rect width="512" height="512" rx="96" fill="url(#glow)"/>
+
+  <!-- pista -->
+  <rect x="196" y="-10" width="120" height="532" fill="#0b1220" opacity="0.9"/>
+  <rect x="196" y="-10" width="5" height="532" fill="#38bdf8" opacity="0.45"/>
+  <rect x="311" y="-10" width="5" height="532" fill="#38bdf8" opacity="0.45"/>
+  <g fill="#e5e7eb" opacity="0.55">
+    <rect x="251" y="24" width="10" height="46" rx="5"/>
+    <rect x="251" y="114" width="10" height="46" rx="5"/>
+    <rect x="251" y="294" width="10" height="46" rx="5"/>
+    <rect x="251" y="384" width="10" height="46" rx="5"/>
+    <rect x="251" y="474" width="10" height="30" rx="5"/>
+  </g>
+
+  <!-- líneas de velocidad -->
+  <g stroke="#22d3ee" stroke-width="7" stroke-linecap="round" opacity="0.55">
+    <path d="M126 132 L176 132"/>
+    <path d="M108 168 L172 168"/>
+    <path d="M336 132 L386 132"/>
+    <path d="M340 168 L404 168"/>
+  </g>
+
+  <!-- bandera a cuadros -->
+  <g transform="translate(366 62) rotate(8)">
+    <rect x="0" y="-6" width="6" height="86" rx="3" fill="#cbd5e1"/>
+    <g>
+      <rect x="6" y="0" width="18" height="18" fill="#f8fafc"/>
+      <rect x="24" y="0" width="18" height="18" fill="#0f172a"/>
+      <rect x="42" y="0" width="18" height="18" fill="#f8fafc"/>
+      <rect x="6" y="18" width="18" height="18" fill="#0f172a"/>
+      <rect x="24" y="18" width="18" height="18" fill="#f8fafc"/>
+      <rect x="42" y="18" width="18" height="18" fill="#0f172a"/>
+      <rect x="6" y="36" width="18" height="18" fill="#f8fafc"/>
+      <rect x="24" y="36" width="18" height="18" fill="#0f172a"/>
+      <rect x="42" y="36" width="18" height="18" fill="#f8fafc"/>
+    </g>
+  </g>
+
+  <!-- camión visto desde arriba -->
+  <g transform="translate(256 266) rotate(-12)" filter="url(#shadow)">
+    <ellipse cx="0" cy="116" rx="66" ry="16" fill="#000" opacity="0.35"/>
+    <!-- ruedas -->
+    <g fill="#0f172a">
+      <rect x="-58" y="-90" width="16" height="42" rx="7"/>
+      <rect x="42" y="-90" width="16" height="42" rx="7"/>
+      <rect x="-58" y="54" width="16" height="42" rx="7"/>
+      <rect x="42" y="54" width="16" height="42" rx="7"/>
+    </g>
+    <!-- chasis -->
+    <rect x="-48" y="-112" width="96" height="204" rx="16" fill="url(#truck)"/>
+    <!-- cabina -->
+    <rect x="-40" y="-106" width="80" height="62" rx="12" fill="#9a3412"/>
+    <rect x="-32" y="-98" width="64" height="24" rx="6" fill="#bfdbfe"/>
+    <rect x="-54" y="-84" width="12" height="20" rx="4" fill="#7c2d12"/>
+    <rect x="42" y="-84" width="12" height="20" rx="4" fill="#7c2d12"/>
+    <!-- faros -->
+    <rect x="-34" y="-114" width="16" height="9" rx="3" fill="#fef08a"/>
+    <rect x="18" y="-114" width="16" height="9" rx="3" fill="#fef08a"/>
+    <!-- caja de carga -->
+    <rect x="-40" y="-34" width="80" height="118" rx="8" fill="#fed7aa"/>
+    <g stroke="#c2410c" stroke-width="3" opacity="0.45">
+      <path d="M-36 -16 H36"/><path d="M-36 4 H36"/><path d="M-36 24 H36"/><path d="M-36 44 H36"/><path d="M-36 64 H36"/>
+    </g>
+    <!-- stopes -->
+    <rect x="-34" y="84" width="16" height="8" rx="3" fill="#ef4444"/>
+    <rect x="18" y="84" width="16" height="8" rx="3" fill="#ef4444"/>
+    <!-- brillo -->
+    <rect x="-48" y="-112" width="96" height="204" rx="16" fill="none" stroke="#38bdf8" stroke-width="3" opacity="0.55"/>
+  </g>
+
+  <!-- insignia TR -->
+  <circle cx="256" cy="432" r="42" fill="#0b1220" opacity="0.78" stroke="#a78bfa" stroke-width="3"/>
+  <text x="256" y="447" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="46" font-weight="800" fill="#ffffff">TR</text>
+</svg>

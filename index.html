@@ -1,0 +1,109 @@
+﻿<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#111827" />
+  <title>Truck Racing</title>
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo" aria-hidden="true"><img src="assets/logo.svg" alt="" /></div>
+        <div>
+          <div class="title">Truck Racing</div>
+          <div class="subtitle">Truck racing</div>
+        </div>
+      </div>
+      <div class="wallet-pill" id="walletPill" title="Créditos de carrera">
+        <span class="wallet-label">Créditos</span>
+        <strong id="creditCount">0</strong>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="game-panel">
+        <div class="hud">
+          <div class="hud-item"><span>Puntos</span><strong id="score">0</strong></div>
+          <div class="hud-item"><span>Distancia</span><strong id="distance">0 m</strong></div>
+          <div class="hud-item"><span>Vidas</span><strong id="lives">❤️❤️❤️</strong></div>
+          <div class="hud-item"><span>Nivel</span><strong id="level">Fácil</strong></div>
+        </div>
+
+        <div class="canvas-wrap">
+          <canvas id="game" width="480" height="720" aria-label="Juego de carrera" role="img"></canvas>
+          <div class="overlay" id="overlay">
+            <div class="card" id="overlayCard">
+              <!-- filled by JS -->
+            </div>
+          </div>
+        </div>
+
+        <div class="controls" aria-label="Controles táctiles">
+          <button class="ctrl-btn" id="btnLeft" aria-label="Mover a la izquierda">◀</button>
+          <button class="ctrl-btn" id="btnRight" aria-label="Mover a la derecha">▶</button>
+        </div>
+        <p class="hint">En PC usa ← → o A D. En Android desliza el dedo sobre la pista.</p>
+      </section>
+
+      <aside class="side-panel">
+        <div class="panel-card">
+          <h2>Cómo se juega</h2>
+          <ul class="bullets">
+            <li>Muévete entre los <strong>3 carriles</strong> y esquiva obstáculos.</li>
+            <li><span class="dot dot-truck"></span> Camiones (4 estilos) / <span class="dot dot-tank"></span> cisterna / <span class="dot dot-cone"></span> construcción: chocan.</li>
+            <li><span class="dot dot-hole"></span> Bache: te sacude y quita puntos.</li>
+            <li><span class="dot dot-boost"></span> Potenciadores y <span class="dot dot-ramp"></span> rampas: te dan ventaja.</li>
+            <li>❤️ Corazón: repone una vida. Aparece por distancia solo si ya perdiste una, y es más probable cuantas menos vidas tengas.</li>
+            <li>La dificultad sube por <strong>frecuencia y velocidad</strong>, no por carriles.</li>
+          </ul>
+          <div class="actions">
+            <button class="btn secondary" id="btnTutorial">Tutorial gratis</button>
+            <button class="btn primary" id="btnPlay">Correr ($0.10)</button>
+          </div>
+          <p class="micro">El tutorial es gratis. Las carreras pagadas suman a la bolsa mensual.</p>
+        </div>
+
+        <div class="panel-card">
+          <h2>Bolsa mensual (50/50)</h2>
+          <p class="micro">Sin aportes externos: el premio sale solo de lo recaudado.</p>
+          <div class="pool-grid">
+            <div class="pool-box"><span>Precio por carrera</span><strong id="priceLabel">$0.10</strong></div>
+            <div class="pool-box"><span>Carreras del mes</span><strong id="monthRaces">0</strong></div>
+            <div class="pool-box"><span>Recaudado</span><strong id="monthGross">$0.00</strong></div>
+            <div class="pool-box"><span>Tu parte (50%)</span><strong id="monthOwner">$0.00</strong></div>
+            <div class="pool-box highlight"><span>Bolsa premios (50%)</span><strong id="monthPool">$0.00</strong></div>
+          </div>
+          <div class="prize-split">
+            <div><span>1.º (60%)</span><strong id="prize1">$0.00</strong></div>
+            <div><span>2.º (30%)</span><strong id="prize2">$0.00</strong></div>
+            <div><span>3.º (10%)</span><strong id="prize3">$0.00</strong></div>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <h2>Ranking del mes</h2>
+          <ol class="ranking" id="rankingList">
+            <!-- filled by JS -->
+          </ol>
+          <p class="micro">Demo local. En producción el ranking se valida en servidor.</p>
+        </div>
+      </aside>
+    </main>
+
+    <footer class="footer">
+      <span>Truck Racing · mini-app QvaPay (demo)</span>
+      <span id="modeBadge" class="mode-badge">Modo: local</span>
+    </footer>
+  </div>
+
+  <script src="js/config.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/qvapay.js"></script>
+  <script src="js/game.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
