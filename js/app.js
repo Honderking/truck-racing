@@ -12,14 +12,135 @@
     priceLabel: $('priceLabel'), monthRaces: $('monthRaces'), monthGross: $('monthGross'),
     monthOwner: $('monthOwner'), monthPool: $('monthPool'), prize1: $('prize1'), prize2: $('prize2'), prize3: $('prize3'),
     rankingList: $('rankingList'), modeBadge: $('modeBadge'),
-    btnSound: $('btnSound')
+    btnSound: $('btnSound'), coinCount: $('coinCount'), coinCountSide: $('coinCountSide')
   };
 
   let state = RTStore.load();
   let game = null;
   let pendingAction = null; // 'race' | 'tutorial'
+  const skinLib = window.RTSkins;
+  const shopCatOrder = (skinLib && skinLib.CATEGORY_ORDER) || ['truck', 'road', 'traffic', 'style'];
+  let shopCat = 'truck';
+  let shopBackTo = null; // función que reabre la pantalla desde la que se entró a la tienda
+  let shopMsg = '';
+  let shopMsgError = false;
 
   function money(n) { return '$' + Number(n).toFixed(2); }
+
+  function shopLinkHtml() {
+    return `<div class="row shop-row"><button class="btn shop-link" id="ovShop" type="button">🛍️ Tienda de skins <span class="shop-link-coins">💰 ${state.coins}</span></button></div>`;
+  }
+
+  function applySkins() {
+    if (game) {
+      game.setSkins(state.equippedSkins);
+      if (game.state === 'idle' || game.state === 'over') game.render(); // refleja el skin al instante tras comprar/equipar
+    }
+    refreshEconomy();
+  }
+
+  function swatchHtml(cat, it) {
+    if (cat === 'truck') {
+      return `<span class="sw sw-truck" style="background:linear-gradient(135deg, ${it.body[0]}, ${it.body[1]} 55%, ${it.body[2]})"><i style="background:${it.stripe}"></i></span>`;
+    }
+    if (cat === 'road') {
+      return `<span class="sw sw-road" style="background:linear-gradient(90deg, ${it.edgeA} 0 18%, ${it.asphalt[1]} 18% 82%, ${it.edgeA} 82% 100%)"><i style="background:${it.lane}"></i></span>`;
+    }
+    if (cat === 'traffic') {
+      const t = it.trucks[0];
+      return `<span class="sw sw-truck" style="background:linear-gradient(135deg, ${t.body[0]}, ${t.body[1]})"><i style="background:${t.stripe}"></i></span>`;
+    }
+    return `<span class="sw sw-style" style="background:linear-gradient(90deg, ${it.bar[0]}, ${it.bar[1]}, ${it.bar[2]})"></span>`;
+  }
+
+  function showShop(backFn) {
+    if (backFn) shopBackTo = backFn;
+    if (!skinLib) return;
+    if (!skinLib.CATALOG[shopCat]) shopCat = shopCatOrder[0];
+    const tabs = shopCatOrder.map(cat => {
+      const c = skinLib.CATALOG[cat];
+      const eq = skinLib.get(cat, state.equippedSkins[cat]);
+      return `<button type="button" class="shop-tab ${cat === shopCat ? 'active' : ''}" data-cat="${cat}" title="Equipado: ${eq.name}">${c.icon} ${c.label}</button>`;
+    }).join('');
+    const cards = skinLib.items(shopCat).map(it => {
+      const owned = state.ownedSkins[shopCat].includes(it.id);
+      const equipped = state.equippedSkins[shopCat] === it.id;
+      const afford = state.coins >= it.price;
+      let action;
+      if (equipped) {
+        action = `<button class="btn shop-buy equipped" type="button" disabled>Equipado ✓</button>`;
+      } else if (owned) {
+        action = `<button class="btn secondary shop-buy" type="button" data-action="equip" data-id="${it.id}">Equipar</button>`;
+      } else {
+        action = `<button class="btn primary shop-buy" type="button" data-action="buy" data-id="${it.id}" ${afford ? '' : 'disabled'} title="${afford ? 'Comprar y equipar' : 'Monedas insuficientes'}">${afford ? 'Comprar' : 'Faltan'} 💰 ${it.price}</button>`;
+      }
+      return `
+        <div class="shop-item ${equipped ? 'is-equipped' : ''} ${owned ? '' : 'is-locked'}">
+          <div class="shop-swatch">${swatchHtml(shopCat, it)}</div>
+          <div class="shop-info">
+            <strong class="shop-name">${it.name}${owned ? '' : ' 🔒'}</strong>
+            <span class="shop-desc">${it.desc}</span>
+          </div>
+          ${action}
+        </div>`;
+    }).join('');
+    showOverlay(`
+      <div class="shop-head">
+        <div>
+          <p class="micro shop-kicker">TIENDA LOCAL · SE GUARDA EN ESTE DISPOSITIVO</p>
+          <h1>🛍️ Tienda de skins</h1>
+        </div>
+        <div class="shop-wallet" title="Monedas locales">💰 <strong>${state.coins}</strong></div>
+      </div>
+      <div class="shop-tabs" role="tablist" aria-label="Categorías de skins">${tabs}</div>
+      ${shopMsg ? `<p class="shop-msg ${shopMsgError ? 'error' : 'ok'}">${shopMsg}</p>` : ''}
+      <div class="shop-list">${cards}</div>
+      <div class="row">
+        <button class="btn secondary" id="ovShopBack" type="button">Volver</button>
+      </div>
+      <p class="micro">Gana monedas 💰 recogidas en carrera o en el tutorial. Los skins no dan ventaja: solo cambian el estilo de tu partida.</p>
+    `);
+    els.overlayCard.classList.add('shop-card');
+    const back = document.getElementById('ovShopBack');
+    if (back) back.onclick = () => { shopMsg = ''; (shopBackTo || showHome)(); };
+    els.overlayCard.querySelectorAll('.shop-tab').forEach(btn => {
+      btn.onclick = () => { shopMsg = ''; shopCat = btn.getAttribute('data-cat'); showShop(); };
+    });
+    els.overlayCard.querySelectorAll('[data-action]').forEach(btn => {
+      btn.onclick = () => {
+        const id = btn.getAttribute('data-id');
+        const action = btn.getAttribute('data-action');
+        const it = skinLib.get(shopCat, id);
+        if (action === 'buy') {
+          const price = skinLib.price(shopCat, id);
+          if (RTStore.buySkin(state, shopCat, id, price)) {
+            shopMsg = `¡${it.name} comprado y equipado!`;
+            shopMsgError = false;
+            applySkins();
+          } else {
+            shopMsg = `No alcanzan las monedas para ${it.name} (necesitas 💰 ${price}).`;
+            shopMsgError = true;
+          }
+        } else if (action === 'equip') {
+          if (RTStore.equipSkin(state, shopCat, id)) {
+            shopMsg = `${it.name} equipado.`;
+            shopMsgError = false;
+            applySkins();
+          }
+        }
+        showShop();
+      };
+    });
+  }
+
+  function bankCoins(result) {
+    const earned = Math.max(0, Math.floor(Number(result && result.coins) || 0));
+    if (earned > 0) {
+      state = RTStore.addCoins(state, earned);
+      refreshEconomy();
+    }
+    return earned;
+  }
 
   // Opciones SOLO dentro del menú (en modo juego no se muestran)
   function menuExtras() {
@@ -35,6 +156,7 @@
           <li>Esquiva camiones, cisternas y obras; los baches te quitan puntos y velocidad.</li>
           <li>Recoge <span class="dot dot-shield"></span> escudo, <span class="dot dot-boost"></span> bonus, <span class="dot dot-coin"></span> monedas, <span class="dot dot-ramp"></span> rampas y <span class="dot dot-heart"></span> corazones.</li>
           <li><strong>Roce y combo:</strong> pasar pegado a un obstáculo o encadenar recogidas sube el multiplicador (hasta x5).</li>
+          <li><span class="dot dot-coin"></span> <strong>Monedas y tienda:</strong> las monedas recogidas se guardan al terminar y compran skins de camión, carretera, tráfico y estilo.</li>
           <li>La velocidad y la dificultad suben con la distancia. Cada 500 m hay bonus.</li>
         </ul>
       </details>
@@ -65,6 +187,8 @@
     const owner = gross * cfg.OWNER_SHARE;
     const pool = gross * cfg.POOL_SHARE;
     els.creditCount.textContent = String(state.credits);
+    if (els.coinCount) els.coinCount.textContent = String(state.coins);
+    if (els.coinCountSide) els.coinCountSide.textContent = String(state.coins);
     els.priceLabel.textContent = money(cfg.PRICE_PER_RACE);
     els.monthRaces.textContent = String(races);
     els.monthGross.textContent = money(gross);
@@ -95,6 +219,7 @@
 
   function showOverlay(html) {
     els.overlayCard.innerHTML = html;
+    els.overlayCard.classList.remove('shop-card');
     els.overlay.classList.remove('hidden');
     document.body.classList.add('menu-open');
     document.body.classList.remove('playing');
@@ -106,6 +231,7 @@
   }
 
   function showHome() {
+    shopBackTo = showHome;
     const pool = state.paidRacesThisMonth * cfg.PRICE_PER_RACE * cfg.POOL_SHARE;
     showOverlay(`
       <img class="menu-logo" src="assets/logo.svg" alt="Truck Racing" />
@@ -116,12 +242,13 @@
         <div class="stat"><span>Precio por carrera</span><strong>${money(cfg.PRICE_PER_RACE)}</strong></div>
         <div class="stat"><span>Bolsa del mes</span><strong>${money(pool)}</strong></div>
         <div class="stat"><span>Tu mejor puntaje</span><strong>${state.bestScore} pts</strong></div>
-        <div class="stat"><span>Créditos</span><strong>${state.credits}</strong></div>
+        <div class="stat"><span>Monedas 💰</span><strong>${state.coins}</strong></div>
       </div>
       <div class="row">
         <button class="btn secondary" id="ovTutorial">Tutorial gratis</button>
         <button class="btn primary" id="ovPlay">Correr (${money(cfg.PRICE_PER_RACE)})</button>
       </div>
+      ${shopLinkHtml()}
       <p class="micro">50% para ti · 50% bolsa (60/30/10). Sin aportes externos.</p>
       ${menuExtras()}
     `);
@@ -134,14 +261,17 @@
     const r = document.getElementById('ovRetry');
     const h = document.getElementById('ovHome');
     const pay = document.getElementById('ovPay');
+    const shop = document.getElementById('ovShop');
     if (t) t.onclick = () => startTutorial();
     if (p) p.onclick = () => requestRace();
     if (r) r.onclick = () => requestRace();
     if (h) h.onclick = () => showHome();
     if (pay) pay.onclick = () => doPayAndStart();
+    if (shop) shop.onclick = () => { shopMsg = ''; showShop(shopBackTo || showHome); };
   }
 
   function showPaywall() {
+    shopBackTo = showPaywall;
     showOverlay(`
       <p class="micro" style="margin:0 0 6px;color:#fbbf24;font-weight:700;">SE NECESITA 1 CRÉDITO</p>
       <h1>Entrar a la carrera</h1>
@@ -154,6 +284,7 @@
         <button class="btn secondary" id="ovTutorial">Tutorial gratis</button>
         <button class="btn primary" id="ovPay">Pagar ${money(cfg.PRICE_PER_RACE)} y correr</button>
       </div>
+      ${shopLinkHtml()}
       <p class="micro">${cfg.MODE === 'local' ? 'Demo local: el pago se simula y suma a la bolsa local.' : 'El pago se confirma por webhook de QvaPay.'}</p>
       ${menuExtras()}
     `);
@@ -161,6 +292,7 @@
   }
 
   function startTutorial() {
+    if (game) game.setSkins(state.equippedSkins);
     hideOverlay();
     game.start('tutorial');
   }
@@ -210,6 +342,7 @@
     if (!used) { showPaywall(); return; }
     refreshEconomy();
     hideOverlay();
+    game.setSkins(state.equippedSkins);
     game.start('race');
   }
 
@@ -219,24 +352,61 @@
     // Vidas como corazones: ❤️ llenos + 🤍 vacíos
     els.lives.textContent = '❤️'.repeat(h.lives) + '🤍'.repeat(Math.max(0, cfg.LIVES - h.lives));
     els.level.textContent = h.level;
+    // Monedas: total guardado + las recogidas en esta carrera (se guardan al terminar)
+    if (els.coinCount && typeof h.coins === 'number') {
+      els.coinCount.textContent = String(state.coins + h.coins);
+    }
+  }
+
+  function showTutorialOverlay(result, earned) {
+    shopBackTo = () => showTutorialOverlay(result, earned);
+    showOverlay(`
+      <h1>¡Tutorial completado!</h1>
+      <p>Ya sabes esquivar, recoger potenciadores y usar rampas. ¿Listo para correr de verdad?</p>
+      <div class="stats">
+        <div class="stat"><span>Puntos</span><strong>${result.score}</strong></div>
+        <div class="stat"><span>Distancia</span><strong>${result.distance} m</strong></div>
+        <div class="stat"><span>Monedas ganadas</span><strong>💰 ${earned}</strong></div>
+        <div class="stat"><span>Monedas totales</span><strong>💰 ${state.coins}</strong></div>
+      </div>
+      <div class="row">
+        <button class="btn secondary" id="ovHome">Inicio</button>
+        <button class="btn primary" id="ovPlay">Correr (${money(cfg.PRICE_PER_RACE)})</button>
+      </div>
+      ${shopLinkHtml()}
+      ${menuExtras()}
+    `);
+    bindOverlayButtons();
+  }
+
+  function showRaceOverlay(result, isRecord, placeText, earned) {
+    shopBackTo = () => showRaceOverlay(result, isRecord, placeText, earned);
+    showOverlay(`
+      <p class="micro" style="margin:0 0 6px;color:#f87171;font-weight:700;">CARRERA TERMINADA</p>
+      <h1>${result.score} puntos</h1>
+      ${isRecord ? '<p class="new-record">¡Nuevo récord personal!</p>' : `<p>${placeText}</p>`}
+      <div class="stats">
+        <div class="stat"><span>Puntos</span><strong>${result.score}</strong></div>
+        <div class="stat"><span>Distancia</span><strong>${result.distance} m</strong></div>
+        <div class="stat"><span>Mejor puntaje</span><strong>${state.bestScore}</strong></div>
+        <div class="stat"><span>Monedas ganadas</span><strong>💰 ${earned}</strong></div>
+        <div class="stat"><span>Monedas totales</span><strong>💰 ${state.coins}</strong></div>
+        <div class="stat"><span>Créditos</span><strong>${state.credits}</strong></div>
+      </div>
+      <div class="row">
+        <button class="btn secondary" id="ovHome">Inicio</button>
+        <button class="btn primary" id="ovRetry">${state.credits > 0 ? 'Correr otra vez' : `Pagar ${money(cfg.PRICE_PER_RACE)} y correr`}</button>
+      </div>
+      ${shopLinkHtml()}
+      ${menuExtras()}
+    `);
+    bindOverlayButtons();
   }
 
   function onGameOver(result) {
+    const earned = bankCoins(result);
     if (result.mode === 'tutorial') {
-      showOverlay(`
-        <h1>¡Tutorial completado!</h1>
-        <p>Ya sabes esquivar, recoger potenciadores y usar rampas. ¿Listo para correr de verdad?</p>
-        <div class="stats">
-          <div class="stat"><span>Puntos</span><strong>${result.score}</strong></div>
-          <div class="stat"><span>Distancia</span><strong>${result.distance} m</strong></div>
-        </div>
-        <div class="row">
-          <button class="btn secondary" id="ovHome">Inicio</button>
-          <button class="btn primary" id="ovPlay">Correr (${money(cfg.PRICE_PER_RACE)})</button>
-        </div>
-        ${menuExtras()}
-      `);
-      bindOverlayButtons();
+      showTutorialOverlay(result, earned);
       return;
     }
 
@@ -248,23 +418,7 @@
 
     const place = state.ranking.findIndex(r => r.score === result.score && r.name === name) + 1;
     const placeText = place > 0 ? `Posición en ranking local: #${place}` : '';
-    showOverlay(`
-      <p class="micro" style="margin:0 0 6px;color:#f87171;font-weight:700;">CARRERA TERMINADA</p>
-      <h1>${result.score} puntos</h1>
-      ${isRecord ? '<p class="new-record">¡Nuevo récord personal!</p>' : `<p>${placeText}</p>`}
-      <div class="stats">
-        <div class="stat"><span>Puntos</span><strong>${result.score}</strong></div>
-        <div class="stat"><span>Distancia</span><strong>${result.distance} m</strong></div>
-        <div class="stat"><span>Mejor puntaje</span><strong>${state.bestScore}</strong></div>
-        <div class="stat"><span>Créditos</span><strong>${state.credits}</strong></div>
-      </div>
-      <div class="row">
-        <button class="btn secondary" id="ovHome">Inicio</button>
-        <button class="btn primary" id="ovRetry">${state.credits > 0 ? 'Correr otra vez' : `Pagar ${money(cfg.PRICE_PER_RACE)} y correr`}</button>
-      </div>
-      ${menuExtras()}
-    `);
-    bindOverlayButtons();
+    showRaceOverlay(result, isRecord, placeText, earned);
   }
 
   function playerName() {
@@ -298,6 +452,18 @@
     els.btnPlay.addEventListener('click', () => requestRace());
     els.btnTutorial.addEventListener('click', () => startTutorial());
 
+    // Tienda desde el panel lateral de escritorio (solo fuera de una carrera activa)
+    const btnShop = document.getElementById('btnShop');
+    if (btnShop) {
+      btnShop.addEventListener('click', () => {
+        const st = game ? game.state : 'idle';
+        if (st === 'running' || st === 'tutorial' || st === 'wreck') return;
+        shopMsg = '';
+        showShop(shopBackTo || showHome);
+        if (els.overlayCard.scrollIntoView) els.overlayCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      });
+    }
+
     // Sonido (sintetizado en el motor): botón flotante sobre el canvas
     if (els.btnSound && game) {
       const syncSound = () => {
@@ -328,8 +494,9 @@
     refreshEconomy();
     refreshRanking();
 
-    game = new RTGame(document.getElementById('game'), { onHud, onGameOver });
+    game = new RTGame(document.getElementById('game'), { onHud, onGameOver, equippedSkins: state.equippedSkins });
     wireControls();
+    applySkins();
     showHome();
 
     // QvaPay context (si corre dentro de la mini-app)

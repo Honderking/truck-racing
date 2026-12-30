@@ -18,9 +18,15 @@
           <div class="subtitle">Arcade de camiones · 3 carriles</div>
         </div>
       </div>
-      <div class="wallet-pill" id="walletPill" title="Créditos de carrera">
-        <span class="wallet-label">Créditos</span>
-        <strong id="creditCount">0</strong>
+      <div class="wallets">
+        <div class="wallet-pill coin-pill" id="coinPill" title="Monedas locales para comprar skins">
+          <span class="wallet-label">💰 Monedas</span>
+          <strong id="coinCount">0</strong>
+        </div>
+        <div class="wallet-pill" id="walletPill" title="Créditos de carrera">
+          <span class="wallet-label">Créditos</span>
+          <strong id="creditCount">0</strong>
+        </div>
       </div>
     </header>
 
@@ -59,6 +65,7 @@
             <li><span class="dot dot-hole"></span> Bache: quita puntos y velocidad (no quita vida).</li>
             <li><span class="dot dot-shield"></span> Escudo · <span class="dot dot-boost"></span> Bonus · <span class="dot dot-coin"></span> Moneda · <span class="dot dot-ramp"></span> Rampa · <span class="dot dot-heart"></span> Corazón.</li>
             <li><strong>Roce y combo:</strong> pasar pegado a un obstáculo o encadenar recogidas sube el multiplicador (hasta x5).</li>
+            <li><strong>💰 Monedas y tienda:</strong> las monedas recogidas se guardan al terminar la carrera y se gastan en skins de camión, carretera, tráfico y estilo.</li>
             <li>❤️ Corazón: repone una vida. Aparece por distancia solo si ya perdiste una, y es más probable cuantas menos vidas tengas.</li>
             <li>La velocidad y la dificultad suben con la distancia. Cada 500 m hay bonus.</li>
           </ul>
@@ -67,6 +74,19 @@
             <button class="btn primary" id="btnPlay">Correr ($0.10)</button>
           </div>
           <p class="micro">El tutorial es gratis. Las carreras pagadas suman a la bolsa mensual.</p>
+        </div>
+
+        <div class="panel-card shop-panel">
+          <h2>🛍️ Tienda de skins</h2>
+          <p class="micro" style="margin-top:0">Gana monedas 💰 recogidas en la pista y canjéalas por skins de camión, carretera, tráfico y estilo. Todo se guarda en este dispositivo.</p>
+          <div class="pool-grid">
+            <div class="pool-box highlight"><span>Monedas locales</span><strong id="coinCountSide">0</strong></div>
+            <div class="pool-box"><span>Se ganan</span><strong>Recogiendo 💰</strong></div>
+          </div>
+          <div class="actions">
+            <button class="btn primary" id="btnShop" type="button">Abrir tienda</button>
+          </div>
+          <p class="micro">Skins solo estéticos: no dan ventaja en la carrera.</p>
         </div>
 
         <div class="panel-card">
@@ -103,6 +123,7 @@
   </div>
 
   <script src="js/config.js"></script>
+  <script src="js/skins.js"></script>
   <script src="js/storage.js"></script>
   <script src="js/qvapay.js"></script>
   <script src="js/game.js"></script>

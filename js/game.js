@@ -43,6 +43,7 @@
       this.h = canvas.height;
       this.onHud = opts.onHud || function () {};
       this.onGameOver = opts.onGameOver || function () {};
+      this.setSkins(opts.equippedSkins || {});
       this.state = 'idle'; // idle | running | paused | over | tutorial
       this.soundEnabled = true;
       try { this.soundEnabled = localStorage.getItem('rt_sound') !== '0'; } catch (e) { /* sin storage */ }
@@ -52,6 +53,21 @@
       this._lastTs = 0;
       this._raf = null;
       this.loop = this.loop.bind(this);
+    }
+
+    // ------------------------------------------------------------ skins (catálogo local en js/skins.js)
+    setSkins(equipped) {
+      const lib = window.RTSkins;
+      const eq = Object.assign({ truck: 'classic', road: 'classic', traffic: 'classic', style: 'classic' }, equipped || {});
+      this.equippedSkins = eq;
+      if (!lib) { this.skins = null; return null; }
+      this.skins = {
+        truck: lib.get('truck', eq.truck),
+        road: lib.get('road', eq.road),
+        traffic: lib.get('traffic', eq.traffic),
+        style: lib.get('style', eq.style)
+      };
+      return this.skins;
     }
 
     // ------------------------------------------------------------ audio (WebAudio sintetizado, sin assets)
@@ -206,6 +222,7 @@
       this.messages = [];
       this.invuln = 0;
       this.wreck = null;
+      this.runCoins = 0; // monedas recogidas en esta carrera (se guardan al terminar)
       this.combo = 0;
       this.comboTimer = 0;
       this.multiplier = 1;
@@ -610,7 +627,8 @@
         score: Math.floor(this.score),
         distance: Math.floor(this.distance / 10),
         mode: 'tutorial',
-        reason: 'tutorial_done'
+        reason: 'tutorial_done',
+        coins: this.runCoins
       });
     }
 
@@ -628,6 +646,26 @@
         case TYPES.HEART:  return { ...base, w: 34, h: 34, color: '#ef4444', label: 'VIDA' };
         default: return base;
       }
+    }
+
+    // Coloca un potenciador (o rampa) sin que quede encima de otra entidad en el mismo carril.
+    // Si el sitio está ocupado, lo sube (queda más arriba = aparece antes) hasta hallar hueco.
+    _placePickup(type, lane, y) {
+      const probe = this._makeEntity(type, lane, y);
+      let py = y;
+      for (let i = 0; i < 24; i++) {
+        let nextY = py;
+        for (const e of this.entities) {
+          if (e.dead || e.lane !== lane) continue;
+          const minGap = (e.h + probe.h) / 2 + 14;
+          if (Math.abs(e.y - py) < minGap) nextY = Math.min(nextY, e.y - minGap);
+        }
+        if (nextY === py) break;
+        py = nextY;
+      }
+      const e = this._makeEntity(type, lane, py);
+      this.entities.push(e);
+      return e;
     }
 
     _spawnPattern() {
@@ -661,17 +699,18 @@
         for (const e of this.entities) {
           if (e.lane === rampLane && (e.type === TYPES.TRUCK || e.type === TYPES.TANK)) topY = Math.min(topY, e.y);
         }
-        if (isFinite(topY)) this.entities.push(this._makeEntity(TYPES.RAMP, rampLane, topY - 200));
+        if (isFinite(topY)) this._placePickup(TYPES.RAMP, rampLane, topY - 200);
       }
 
-      // Recompensa en un carril libre (pickup variado o hilera de monedas)
+      // Recompensa en un carril libre (pickup variado o hilera de monedas), nunca encima de otra entidad
       const free = lanes.filter(l => !blocked.has(l));
       if (free.length && Math.random() < 0.6) {
         const lane = choice(free);
         if (Math.random() < 0.28) {
-          for (let i = 0; i < 3; i++) this.entities.push(this._makeEntity(TYPES.COIN, lane, -170 - rand(0, 30) - i * 46));
+          const baseY = -170 - rand(0, 30);
+          for (let i = 0; i < 3; i++) this._placePickup(TYPES.COIN, lane, baseY - i * 46);
         } else {
-          this.entities.push(this._makeEntity(this._pickPickup(), lane, -160 - rand(0, 120)));
+          this._placePickup(this._pickPickup(), lane, -160 - rand(0, 120));
         }
       }
     }
@@ -771,7 +810,7 @@
           let lanes = [0, 1, 2].filter(l => !this.entities.some(e =>
             !e.dead && e.lane === l && e.y < 60 && this._isObstacle(e)));
           if (!lanes.length) lanes = [0, 1, 2];
-          this.entities.push(this._makeEntity(TYPES.HEART, choice(lanes), -150));
+          this._placePickup(TYPES.HEART, choice(lanes), -150);
           this._msg('¡Un corazón viene en camino!', PALETTE.pink);
           this._sfx('heart');
         }
@@ -789,11 +828,12 @@
         this._trailTimer -= dt;
         if (this._trailTimer <= 0) {
           const jumping = p.jump > 0;
+          const st = this.skins.style;
           const hot = this.speed > cfg.BASE_SPEED * 1.45 || this.multiplier > 1;
-          const baseColor = jumping ? '#c4b5fd' : (p.shield > 0 ? '#67e8f9' : (hot ? '#38bdf8' : '#94a3b8'));
+          const baseColor = jumping ? '#c4b5fd' : (p.shield > 0 ? '#67e8f9' : (hot ? st.hotTrail : '#94a3b8'));
           this.player.trail.push({ x: p.x + rand(-6, 6), y: p.y + 36, r: rand(3, jumping ? 8 : 6), a: jumping ? 0.75 : 0.55, vy: rand(20, 50), color: baseColor });
           if (jumping) this.player.trail.push({ x: p.x + rand(-10, 10), y: p.y + 30, r: rand(2, 5), a: 0.6, vy: rand(30, 80), color: '#fde68a' });
-          if (hot && !jumping && Math.random() < 0.5) this.player.trail.push({ x: p.x + rand(-14, 14), y: p.y + 38, r: rand(1.5, 3), a: 0.5, vy: rand(40, 90), color: '#7dd3fc' });
+          if (hot && !jumping && Math.random() < 0.5) this.player.trail.push({ x: p.x + rand(-14, 14), y: p.y + 38, r: rand(1.5, 3), a: 0.5, vy: rand(40, 90), color: st.spark });
           if (this.player.trail.length > 48) this.player.trail.shift();
           this._trailTimer = jumping ? 0.018 : (hot ? 0.022 : 0.03);
         }
@@ -979,8 +1019,10 @@
           const mult = this._addCombo();
           const pts = 50 * mult;
           this.score += pts;
+          this.runCoins += 1; // moneda local para la tienda de skins (se guarda al terminar)
           this._spawnBurst(ex, e.y, '#facc15', 12);
           this._addFloater(p.x, p.y - 50, `+${pts}`, '#fde68a', 16);
+          this._addFloater(p.x, p.y - 68, '+1 moneda', '#fbbf24', 13);
           this._sfx('coin');
         } else if (e.type === TYPES.HEART) {
           const mult = this._addCombo();
@@ -1240,7 +1282,8 @@
         distance: Math.floor(this.distance / 10),
         mode: this.mode,
         reason,
-        maxCombo: this.comboMax || 0
+        maxCombo: this.comboMax || 0,
+        coins: this.runCoins
       });
     }
 
@@ -1256,10 +1299,11 @@
         level,
         speedKmh: Math.round(this.speed * 0.36),
         multiplier: this.multiplier,
+        coins: this.runCoins,
         state: this.state
       };
       // No tocar el DOM en cada frame: solo cuando algo cambia (o cada 0.25 s)
-      const key = payload.score + '|' + payload.distance + '|' + payload.lives + '|' + payload.level + '|' + payload.speedKmh + '|' + payload.multiplier + '|' + payload.state;
+      const key = payload.score + '|' + payload.distance + '|' + payload.lives + '|' + payload.level + '|' + payload.speedKmh + '|' + payload.multiplier + '|' + payload.coins + '|' + payload.state;
       if (key === this._lastHudKey && this.time - this._lastHudT < 0.25) return;
       this._lastHudKey = key;
       this._lastHudT = this.time;
@@ -1273,6 +1317,8 @@
 
       const speedRatio = clamp((this.speed - cfg.BASE_SPEED) / (cfg.MAX_SPEED - cfg.BASE_SPEED), 0, 1);
       const zoom = 1 + speedRatio * 0.04 + (this.player.jump > 0 ? 0.015 : 0);
+      const roadSkin = this.skins.road;
+      const styleSkin = this.skins.style;
 
       ctx.save();
       // sacudida de cámara en impactos
@@ -1303,9 +1349,9 @@
       // ---- carretera
       const r = this.road;
       const rg = ctx.createLinearGradient(r.x, 0, r.x + r.w, 0);
-      rg.addColorStop(0, '#343a44');
-      rg.addColorStop(0.5, '#555d69');
-      rg.addColorStop(1, '#343a44');
+      rg.addColorStop(0, roadSkin.asphalt[0]);
+      rg.addColorStop(0.5, roadSkin.asphalt[1]);
+      rg.addColorStop(1, roadSkin.asphalt[2]);
       ctx.fillStyle = rg;
       roundRect(ctx, r.x, -10, r.w, h + 20, 10, true, false);
 
@@ -1321,7 +1367,7 @@
         ctx.fillRect(r.x + 14, ty, r.w - 28, 8);
       }
 
-      // Franjas exteriores de la calle: AMARILLO y negro (scroll completo, mismo ritmo que la pista)
+      // Franjas exteriores de la calle (skin de carretera; por defecto amarillo y negro)
       ctx.save();
       ctx.beginPath();
       ctx.rect(r.x - 12, 0, r.w + 24, h);
@@ -1329,19 +1375,19 @@
       const cycle = 80;
       const phase = ((this.lineOffset % cycle) + cycle) % cycle;
       for (let y = -cycle + phase; y < h + cycle; y += cycle) {
-        ctx.fillStyle = '#facc15';
+        ctx.fillStyle = roadSkin.edgeA;
         roundRect(ctx, r.x - 9, y, 8, 34, 2, true, false);
-        ctx.fillStyle = '#1f2937';
+        ctx.fillStyle = roadSkin.edgeB;
         roundRect(ctx, r.x - 9, y + 34, 8, 46, 2, true, false);
-        ctx.fillStyle = '#facc15';
+        ctx.fillStyle = roadSkin.edgeA;
         roundRect(ctx, r.x + r.w + 1, y, 8, 34, 2, true, false);
-        ctx.fillStyle = '#1f2937';
+        ctx.fillStyle = roadSkin.edgeB;
         roundRect(ctx, r.x + r.w + 1, y + 34, 8, 46, 2, true, false);
       }
       ctx.restore();
 
       // líneas de carril discontinuas (scroll)
-      ctx.strokeStyle = 'rgba(226,232,240,0.9)';
+      ctx.strokeStyle = roadSkin.lane;
       ctx.lineWidth = 4;
       ctx.lineCap = 'round';
       ctx.setLineDash([34, 26]);
@@ -1359,9 +1405,9 @@
       // carril activo iluminado
       const activeX = r.x + this.player.lane * r.laneW;
       const lg = ctx.createLinearGradient(activeX, 0, activeX + r.laneW, 0);
-      lg.addColorStop(0, 'rgba(96,165,250,0)');
-      lg.addColorStop(0.5, 'rgba(96,165,250,0.08)');
-      lg.addColorStop(1, 'rgba(96,165,250,0)');
+      lg.addColorStop(0, roadSkin.glow0);
+      lg.addColorStop(0.5, roadSkin.glowMid);
+      lg.addColorStop(1, roadSkin.glow1);
       ctx.fillStyle = lg;
       ctx.fillRect(activeX, 0, r.laneW, h);
 
@@ -1375,7 +1421,7 @@
         const lx = rx * w;
         const len = 24 + speedRatio * 74 + (i % 4) * 10;
         const ly = (((ry * (h + 200) + this.lineOffset * streakSpeed) % (h + 200)) - 100);
-        ctx.strokeStyle = `rgba(${i % 3 === 0 ? '125,211,252' : '226,232,240'},${0.05 + speedRatio * 0.22})`;
+        ctx.strokeStyle = `rgba(${i % 3 === 0 ? styleSkin.streakA : styleSkin.streakB},${0.05 + speedRatio * 0.22})`;
         ctx.lineWidth = i % 5 === 0 ? 2.4 : 1.4;
         ctx.beginPath();
         ctx.moveTo(lx, ly);
@@ -1447,10 +1493,10 @@
       ctx.fillRect(0, 0, w, h);
       if (speedRatio > 0.1) {
         const eg = ctx.createLinearGradient(0, 0, w, 0);
-        eg.addColorStop(0, `rgba(34,211,238,${speedRatio * 0.16})`);
-        eg.addColorStop(0.25, 'rgba(34,211,238,0)');
-        eg.addColorStop(0.75, 'rgba(167,139,250,0)');
-        eg.addColorStop(1, `rgba(167,139,250,${speedRatio * 0.16})`);
+        eg.addColorStop(0, `rgba(${styleSkin.tintA},${speedRatio * 0.16})`);
+        eg.addColorStop(0.25, `rgba(${styleSkin.tintA},0)`);
+        eg.addColorStop(0.75, `rgba(${styleSkin.tintB},0)`);
+        eg.addColorStop(1, `rgba(${styleSkin.tintB},${speedRatio * 0.16})`);
         ctx.fillStyle = eg;
         ctx.fillRect(0, 0, w, h);
       }
@@ -1520,7 +1566,10 @@
       if (this.state === 'running' || this.state === 'tutorial' || this.state === 'paused' || this.state === 'wreck') {
         const kmh = Math.round(this.speed * 0.36);
         const comboActive = this.combo > 0 && this.state !== 'tutorial' && this.state !== 'wreck';
-        const label = comboActive ? `${kmh} km/h  ·  x${this.multiplier}` : `${kmh} km/h`;
+        const parts = [`${kmh} km/h`];
+        if (this.runCoins > 0) parts.push(`💰 ${this.runCoins}`);
+        if (comboActive) parts.push(`x${this.multiplier}`);
+        const label = parts.join('  ·  ');
         ctx.save();
         ctx.font = `800 13px ${FONT}`;
         const tw = ctx.measureText(label).width;
@@ -1530,7 +1579,7 @@
         const py0 = h - ph - 12;
         ctx.fillStyle = 'rgba(6,12,24,0.8)';
         roundRect(ctx, px0, py0, pw, ph, 15, true, false);
-        ctx.strokeStyle = comboActive ? 'rgba(251,191,36,0.65)' : 'rgba(56,189,248,0.42)';
+        ctx.strokeStyle = comboActive ? styleSkin.pillCombo : styleSkin.pillBorder;
         ctx.lineWidth = 1.5;
         roundRect(ctx, px0, py0, pw, ph, 15, false, true);
         const bw = pw - 24;
@@ -1538,9 +1587,9 @@
         ctx.fillStyle = 'rgba(148,163,184,0.25)';
         roundRect(ctx, bx, by, bw, 3, 1.5, true, false);
         const barGrad = ctx.createLinearGradient(bx, 0, bx + bw, 0);
-        barGrad.addColorStop(0, PALETTE.cyan);
-        barGrad.addColorStop(0.6, PALETTE.blue);
-        barGrad.addColorStop(1, PALETTE.pink);
+        barGrad.addColorStop(0, styleSkin.bar[0]);
+        barGrad.addColorStop(0.6, styleSkin.bar[1]);
+        barGrad.addColorStop(1, styleSkin.bar[2]);
         ctx.fillStyle = barGrad;
         const fillW = Math.max(4, bw * clamp(this.speed / (cfg.SPEED_CAP || (cfg.MAX_SPEED + cfg.JUMP_SPEED_BOOST)), 0, 1));
         roundRect(ctx, bx, by, fillW, 3, 1.5, true, false);
@@ -1573,6 +1622,7 @@
     _drawPlayer() {
       const p = this.player;
       const ctx = this.ctx;
+      const ts = this.skins.truck;
       const x = p.x; // posición animada (lerp) para cambio de carril suave
       const wreck = this.state === 'wreck' ? this.wreck : null;
       const groundY = p.y + Math.sin(p.bob) * 1.2;
@@ -1658,9 +1708,9 @@
 
       // carrocería deportiva (vista cenital)
       const bodyGrad = ctx.createLinearGradient(x - 24, y - 40, x + 24, y + 40);
-      bodyGrad.addColorStop(0, '#7dd3fc');
-      bodyGrad.addColorStop(0.45, '#3b82f6');
-      bodyGrad.addColorStop(1, '#1d4ed8');
+      bodyGrad.addColorStop(0, ts.body[0]);
+      bodyGrad.addColorStop(0.45, ts.body[1]);
+      bodyGrad.addColorStop(1, ts.body[2]);
       ctx.fillStyle = bodyGrad;
       roundRect(ctx, x - 22, y - 38, 44, 76, 10, true, false);
       // ensanche trasero
@@ -1670,7 +1720,7 @@
       // franja racing
       ctx.fillStyle = 'rgba(255,255,255,0.22)';
       roundRect(ctx, x - 5, y - 36, 10, 72, 4, true, false);
-      ctx.fillStyle = '#e0f2fe';
+      ctx.fillStyle = ts.stripe;
       roundRect(ctx, x - 2, y - 34, 4, 68, 2, true, false);
 
       // capó / detalles
@@ -1683,8 +1733,8 @@
 
       // parabrisas y techo
       const roofGrad = ctx.createLinearGradient(x, y - 18, x, y + 14);
-      roofGrad.addColorStop(0, '#e0f2fe');
-      roofGrad.addColorStop(1, '#7dd3fc');
+      roofGrad.addColorStop(0, ts.roof[0]);
+      roofGrad.addColorStop(1, ts.roof[1]);
       ctx.fillStyle = roofGrad;
       roundRect(ctx, x - 14, y - 14, 28, 28, 6, true, false);
       // vidrio delantero
@@ -1699,12 +1749,12 @@
       ctx.beginPath(); ctx.moveTo(x - 8, y - 10); ctx.lineTo(x + 2, y - 10); ctx.stroke();
 
       // espejos
-      ctx.fillStyle = '#1e40af';
+      ctx.fillStyle = ts.mirror;
       roundRect(ctx, x - 28, y - 10, 6, 10, 2, true, false);
       roundRect(ctx, x + 22, y - 10, 6, 10, 2, true, false);
 
       // spoiler
-      ctx.fillStyle = '#1e3a8a';
+      ctx.fillStyle = ts.spoiler;
       roundRect(ctx, x - 20, y + 30, 40, 5, 2, true, false);
 
       // faros delanteros
@@ -1763,14 +1813,10 @@
 
       switch (e.type) {
         case TYPES.TRUCK: {
-          const palettes = [
-            { body: ['#fb923c', '#c2410c'], cargo: '#fed7aa', stripe: '#f59e0b', cab: '#9a3412' },
-            { body: ['#60a5fa', '#1d4ed8'], cargo: '#dbeafe', stripe: '#22d3ee', cab: '#1e40af' },
-            { body: ['#f87171', '#b91c1c'], cargo: '#fecaca', stripe: '#fbbf24', cab: '#7f1d1d' },
-            { body: ['#f3f4f6', '#9ca3af'], cargo: '#ffffff', stripe: '#2563eb', cab: '#374151' }
-          ];
+          // Paleta según el skin de "Tráfico" equipado (por defecto, los colores originales)
+          const palettes = this.skins.traffic.trucks;
           const v = e.variant || 0;
-          const pal = palettes[v];
+          const pal = palettes[v % palettes.length];
           // ruedas con llanta
           ctx.fillStyle = '#0b0f17';
           roundRect(ctx, -29, -32, 7, 18, 3, true, false); roundRect(ctx, 22, -32, 7, 18, 3, true, false);
@@ -1834,12 +1880,8 @@
           break;
         }
         case TYPES.TANK: { // camión cisterna (antes tanque)
-          const palettes = [
-            { tank: '#94a3b8', dark: '#475569', band: '#cbd5e1', cab: '#334155' },
-            { tank: '#a3e635', dark: '#3f6212', band: '#d9f99d', cab: '#365314' },
-            { tank: '#38bdf8', dark: '#0369a1', band: '#bae6fd', cab: '#0c4a6e' }
-          ];
-          const pal = palettes[e.variant % palettes.length];
+          const palettes = this.skins.traffic.tanks;
+          const pal = palettes[(e.variant || 0) % palettes.length];
           // ruedas + llanta
           ctx.fillStyle = '#0b0f17';
           roundRect(ctx, -31, -58, 8, 18, 3, true, false); roundRect(ctx, 23, -58, 8, 18, 3, true, false);

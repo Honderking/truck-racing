@@ -47,11 +47,13 @@ function load(file) {
 }
 
 load('config.js');
+load('skins.js');
 load('storage.js');
 load('qvapay.js');
 load('game.js');
 
 const cfg = window.RT_CONFIG;
+const Skins = window.RTSkins;
 const Store = window.RTStore;
 const Qva = window.RTQvaPay;
 const Game = window.RTGame;
@@ -116,6 +118,123 @@ test('storage: reset mensual conserva mejor puntaje', () => {
   assert.equal(loaded.paidRacesThisMonth, 0);
   assert.equal(loaded.ranking.length, 0);
   assert.equal(loaded.bestScore, 999);
+});
+
+test('storage: monedas locales, compra y equipamiento de skins persisten', () => {
+  localStorage.clear();
+  let s = Store.load();
+  assert.equal(s.coins, 0);
+  assert.deepEqual(s.ownedSkins.truck, ['classic']);
+  assert.equal(s.equippedSkins.truck, 'classic');
+  s = Store.addCoins(s, 10);
+  Store.addCoins(s, -5); // los negativos se ignoran
+  assert.equal(s.coins, 10);
+  const price = Skins.price('truck', 'fire');
+  assert.ok(price > 10, 'la skin de prueba debe costar más de 10 monedas');
+  assert.equal(Store.buySkin(s, 'truck', 'fire', price), false, 'no debe comprar sin monedas');
+  assert.equal(s.coins, 10);
+  assert.deepEqual(s.ownedSkins.truck, ['classic']);
+  Store.addCoins(s, price - s.coins + 3);
+  assert.equal(s.coins, price + 3);
+  assert.equal(Store.buySkin(s, 'truck', 'fire', price), true);
+  assert.equal(s.coins, 3);
+  assert.equal(s.equippedSkins.truck, 'fire');
+  assert.equal(Store.buySkin(s, 'truck', 'fire', price), false, 'no se compra dos veces');
+  // Persistencia en localStorage
+  const loaded = Store.load();
+  assert.equal(loaded.coins, 3);
+  assert.ok(loaded.ownedSkins.truck.includes('fire'));
+  assert.equal(loaded.equippedSkins.truck, 'fire');
+  // Equipar comprado / rechazar no comprado / categoría inválida
+  assert.equal(Store.equipSkin(s, 'truck', 'classic'), true);
+  assert.equal(Store.load().equippedSkins.truck, 'classic');
+  assert.equal(Store.equipSkin(s, 'truck', 'gold'), false);
+  assert.equal(Store.buySkin(s, 'nope', 'x', 0), false);
+  assert.equal(Store.equipSkin(s, 'nope', 'x'), false);
+  // Todas las categorías del catálogo se pueden comprar con sus monedas
+  for (const cat of Skins.CATEGORY_ORDER) {
+    const paid = Skins.items(cat).find(it => it.price > 0 && !s.ownedSkins[cat].includes(it.id));
+    if (!paid) continue;
+    const add = paid.price - s.coins;
+    if (add > 0) Store.addCoins(s, add);
+    assert.equal(Store.buySkin(s, cat, paid.id, paid.price), true, `no compró ${cat}/${paid.id}`);
+    assert.equal(Store.load().equippedSkins[cat], paid.id);
+  }
+});
+
+test('storage: estado antiguo sin monedero ni skins se migra y sanea valores inválidos', () => {
+  localStorage.clear();
+  const month = new Date().toISOString().slice(0, 7);
+  localStorage.setItem('truckracing_state_v1', JSON.stringify({
+    month, credits: 2, paidRacesThisMonth: 3, bestScore: 50, ranking: []
+  }));
+  let s = Store.load();
+  assert.equal(s.credits, 2);
+  assert.equal(s.bestScore, 50);
+  assert.equal(s.coins, 0);
+  assert.equal(s.equippedSkins.truck, 'classic');
+  assert.deepEqual(s.ownedSkins.style, ['classic']);
+  // Basura / negativos / skins no poseídas
+  localStorage.setItem('truckracing_state_v1', JSON.stringify({
+    month, credits: 0, coins: -40,
+    ownedSkins: { truck: ['classic', 'fire'], road: 'roto' },
+    equippedSkins: { truck: 'gold', road: 'sunset' }
+  }));
+  s = Store.load();
+  assert.equal(s.coins, 0);
+  assert.equal(s.equippedSkins.truck, 'classic', 'no puede equipar una skin no poseída');
+  assert.equal(s.equippedSkins.road, 'classic');
+  assert.deepEqual(s.ownedSkins.road, ['classic']);
+  assert.deepEqual(s.ownedSkins.truck, ['classic', 'fire']);
+});
+
+test('catálogo de skins: todas las categorías tienen clásica gratis y precios válidos', () => {
+  assert.deepEqual(Skins.CATEGORY_ORDER, ['truck', 'road', 'traffic', 'style']);
+  for (const cat of Skins.CATEGORY_ORDER) {
+    const items = Skins.items(cat);
+    assert.ok(items.length >= 3, `${cat} tiene pocos skins`);
+    const classic = items.find(it => it.id === 'classic');
+    assert.ok(classic, `${cat} sin skin clásica`);
+    assert.equal(classic.price, 0);
+    const ids = new Set();
+    for (const it of items) {
+      assert.ok(it.id && !ids.has(it.id), `id duplicado/vacío en ${cat}`);
+      ids.add(it.id);
+      assert.ok(it.name && it.desc, `skin incompleta en ${cat}/${it.id}`);
+      assert.ok(Number.isFinite(it.price) && it.price >= 0, `precio inválido en ${cat}/${it.id}`);
+    }
+    assert.equal(Skins.get(cat, 'no-existe').id, 'classic', 'desconocido debe caer a clásica');
+    assert.equal(Skins.price(cat, 'no-existe'), Infinity);
+  }
+  // La clásica conserva exactamente los colores originales del juego
+  assert.deepEqual(Skins.get('truck', 'classic').body, ['#7dd3fc', '#3b82f6', '#1d4ed8']);
+  assert.deepEqual(Skins.get('road', 'classic').asphalt, ['#343a44', '#555d69', '#343a44']);
+  assert.equal(Skins.get('road', 'classic').edgeA, '#facc15');
+  assert.equal(Skins.get('road', 'classic').edgeB, '#1f2937');
+  assert.equal(Skins.get('traffic', 'classic').trucks.length, 4);
+  assert.equal(Skins.get('traffic', 'classic').tanks.length, 3);
+});
+
+test('integración: index.html carga skins.js antes del motor y expone la tienda y el monedero', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const scripts = ['js/config.js', 'js/skins.js', 'js/storage.js', 'js/qvapay.js', 'js/game.js', 'js/app.js'];
+  let prev = -1;
+  for (const s of scripts) {
+    const idx = html.indexOf(`src="${s}"`);
+    assert.ok(idx >= 0, `falta el script ${s}`);
+    assert.ok(idx > prev, `${s} está fuera de orden`);
+    prev = idx;
+  }
+  for (const id of ['coinCount', 'coinCountSide', 'btnShop', 'btnSound', 'overlayCard']) {
+    assert.ok(html.includes(`id="${id}"`), `falta #${id} en index.html`);
+  }
+  const css = fs.readFileSync(path.join(ROOT, 'css', 'styles.css'), 'utf8');
+  for (const cls of ['.coin-pill', '.shop-card', '.shop-tabs', '.shop-item', '.shop-buy']) {
+    assert.ok(css.includes(cls), `falta el estilo ${cls}`);
+  }
+  const app = fs.readFileSync(path.join(JS, 'app.js'), 'utf8');
+  assert.ok(app.includes('addCoins') && app.includes('buySkin') && app.includes('equipSkin'), 'app.js no usa la economía de skins');
+  assert.ok(app.includes('showShop'), 'app.js no define la tienda');
 });
 
 // ------------------------------------------------------------------ QvaPay
@@ -379,4 +498,116 @@ test('motor: setSoundEnabled persiste la preferencia sin lanzar errores', () => 
   const g2 = newGame();
   assert.equal(g2.soundEnabled, false);
   localStorage.clear();
+});
+
+// ------------------------------------------- potenciadores sin apilarse
+function overlapsY(a, b, pad = 0) {
+  return Math.abs(a.y - b.y) < (a.h + b.h) / 2 + pad;
+}
+
+test('motor: _placePickup nunca apila potenciadores en el mismo carril', () => {
+  const g = newGame();
+  running(g);
+  const coin = g._placePickup('coin', 1, -150);
+  const shield = g._placePickup('shield', 1, -150); // mismo sitio: debe desplazarse
+  const heart = g._placePickup('heart', 1, coin.y); // encima de la moneda: debe desplazarse
+  const boost = g._placePickup('boost', 1, shield.y - 4); // casi encima del escudo
+  const list = [coin, shield, heart, boost];
+  assert.equal(g.entities.length, 4);
+  for (let i = 0; i < list.length; i++) {
+    for (let j = i + 1; j < list.length; j++) {
+      assert.ok(!overlapsY(list[i], list[j]),
+        `${list[i].type}@${list[i].y.toFixed(1)} se apila con ${list[j].type}@${list[j].y.toFixed(1)}`);
+    }
+  }
+  // No debe desplazar potenciadores de otros carriles (no se solapan horizontalmente)
+  const otherLane = g._placePickup('coin', 0, coin.y);
+  assert.equal(otherLane.y, coin.y);
+});
+
+test('motor: _spawnPattern no coloca potenciadores encima de otros ni de obstáculos', () => {
+  const g = newGame();
+  running(g);
+  const originalRandom = Math.random;
+  let seed = 20261230;
+  Math.random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  const pickupTypes = ['shield', 'boost', 'ramp', 'coin', 'heart'];
+  try {
+    for (let i = 0; i < 500; i++) {
+      g.distance = (i % 50) * 400; // recorre todo el rango de dificultad
+      g.entities = [];
+      g._spawnPattern();
+      const pickups = g.entities.filter(e => pickupTypes.includes(e.type));
+      const obstacles = g.entities.filter(e => g._isObstacle(e));
+      for (let a = 0; a < pickups.length; a++) {
+        for (let b = a + 1; b < pickups.length; b++) {
+          const p = pickups[a], q = pickups[b];
+          if (p.lane !== q.lane) continue;
+          assert.ok(!overlapsY(p, q, 1),
+            `potenciadores apilados (iter ${i}): ${p.type}@${p.y.toFixed(1)} y ${q.type}@${q.y.toFixed(1)} carril ${p.lane}`);
+        }
+        for (const o of obstacles) {
+          if (pickups[a].lane !== o.lane) continue;
+          assert.ok(!overlapsY(pickups[a], o, 1),
+            `potenciador sobre obstáculo (iter ${i}): ${pickups[a].type}@${pickups[a].y.toFixed(1)} y ${o.type}@${o.y.toFixed(1)} carril ${o.lane}`);
+        }
+      }
+    }
+  } finally {
+    Math.random = originalRandom;
+  }
+});
+
+// ------------------------------------------------ monedas y skins en motor
+test('motor: recoger monedas suma al monedero de la carrera y viaja en HUD y game over', () => {
+  let hud = null, over = null;
+  const g = newGame({ onHud: (h) => { hud = h; }, onGameOver: (r) => { over = r; } });
+  running(g);
+  const p = g.player;
+  g.entities.push(g._makeEntity('coin', p.lane, p.y));
+  g.update(1 / 60);
+  assert.equal(g.runCoins, 1);
+  assert.ok(hud && hud.coins === 1, 'el HUD debe incluir las monedas de la carrera');
+  g.entities.push(g._makeEntity('coin', p.lane, p.y));
+  g.update(1 / 60);
+  assert.equal(g.runCoins, 2);
+  // Al terminar la carrera (última vida) se informa el total para guardarlo
+  g.lives = 1;
+  g.invuln = 0;
+  g._handleCollision(g._makeEntity('truck', p.lane, p.y));
+  for (let i = 0; i < 200 && g.state !== 'over'; i++) g.update(1 / 60);
+  assert.equal(g.state, 'over');
+  assert.ok(over, 'no se notificó el game over');
+  assert.equal(over.coins, 2);
+  // El contador de la carrera se reinicia en la siguiente
+  g.reset();
+  assert.equal(g.runCoins, 0);
+});
+
+test('motor: setSkins aplica el catálogo, cae a clásica si no existe y renderiza todas las skins', () => {
+  const g = newGame();
+  assert.equal(g.skins.truck.id, 'classic');
+  assert.equal(g.skins.road.id, 'classic');
+  assert.equal(g.skins.traffic.id, 'classic');
+  assert.equal(g.skins.style.id, 'classic');
+  // Valores desconocidos o ausentes → skin clásica original
+  g.setSkins({ truck: 'no-existe', road: null, traffic: undefined, style: '???' });
+  assert.equal(g.skins.truck.id, 'classic');
+  assert.equal(g.skins.road.id, 'classic');
+  assert.equal(g.skins.traffic.id, 'classic');
+  assert.equal(g.skins.style.id, 'classic');
+  // Cada skin del catálogo se puede equipar y dibujar sin errores
+  for (const cat of Skins.CATEGORY_ORDER) {
+    for (const it of Skins.items(cat)) {
+      const eq = { ...Skins.DEFAULT_EQUIPPED, [cat]: it.id };
+      g.setSkins(eq);
+      assert.equal(g.skins[cat].id, it.id, `${cat}/${it.id} no se aplicó`);
+      running(g);
+      g._spawnPattern();
+      g.invuln = 1;
+      g.runCoins = 3;
+      g.combo = 2; g.multiplier = 2; g.comboTimer = 2;
+      assert.doesNotThrow(() => g.render(), `render falló con ${cat}/${it.id}`);
+    }
+  }
 });
