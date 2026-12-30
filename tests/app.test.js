@@ -266,6 +266,9 @@ test('motor: render dibuja sin lanzar errores', () => {
   running(g);
   g._spawnPattern();
   assert.doesNotThrow(() => g.render());
+  // parpadeo de intangibilidad tras un choque
+  g.invuln = 1.2;
+  assert.doesNotThrow(() => g.render());
 });
 
 test('motor: la velocidad aumenta con la distancia (sensación de aceleración)', () => {
@@ -308,6 +311,62 @@ test('motor: el combo se reinicia al chocar', () => {
   g.update(0.016);
   assert.equal(g.combo, 0);
   assert.equal(g.multiplier, 1);
+});
+
+test('motor: al perder la última vida hay derrape hacia un árbol con humo antes del game over', () => {
+  let over = null;
+  const g = newGame({ onGameOver: (r) => { over = r; } });
+  running(g);
+  g.lives = 1;
+  g.invuln = 0;
+  const p = g.player;
+  const x0 = p.x;
+  g._handleCollision(g._makeEntity('truck', p.lane, p.y));
+  assert.equal(g.state, 'wreck');
+  assert.ok(g.wreck && g.wreck.tree, 'sin secuencia de derrape hacia un árbol');
+  let maxSmoke = 0, maxDrift = 0;
+  for (let i = 0; i < 150; i++) {
+    g.update(1 / 60);
+    if (g.wreck) {
+      maxSmoke = Math.max(maxSmoke, g.wreck.smoke.length);
+      maxDrift = Math.max(maxDrift, Math.abs(p.x - x0));
+    }
+  }
+  assert.ok(maxSmoke > 5, 'sin humo durante el derrape');
+  assert.ok(maxDrift > 60, `el coche no derrapó hacia el costado (${maxDrift.toFixed(1)}px)`);
+  assert.equal(g.state, 'over');
+  assert.ok(over && over.score >= 0, 'no se notificó el game over');
+});
+
+test('motor: la velocidad siempre es finita y respeta el tope', () => {
+  const g = newGame();
+  running(g);
+  g.distance = 1e9;
+  g.speed = 99999;
+  for (let i = 0; i < 60; i++) g.update(1 / 60);
+  const cap = cfg.SPEED_CAP;
+  assert.ok(Number.isFinite(g.speed), 'velocidad no finita');
+  assert.ok(g.speed <= cap + 1e-6, `supera el tope: ${g.speed} > ${cap}`);
+});
+
+test('motor: dos camiones alineados siempre llevan una rampa por delante', () => {
+  const g = newGame();
+  running(g);
+  g.distance = 9000; // dificultad > 0.3: permite 2 carriles bloqueados
+  const originalRandom = Math.random;
+  Math.random = () => 0; // fuerza 2 carriles, camiones y sin convoy extra
+  try {
+    g._spawnPattern();
+  } finally {
+    Math.random = originalRandom;
+  }
+  const trucks = g.entities.filter(e => e.type === 'truck' || e.type === 'tank');
+  const lanesBlocked = new Set(trucks.map(e => e.lane));
+  assert.equal(lanesBlocked.size, 2, 'se esperaban 2 carriles con camiones');
+  const ramps = g.entities.filter(e => e.type === 'ramp');
+  assert.equal(ramps.length, 1, 'falta la rampa antes de los camiones');
+  const leadingTruckY = Math.min(...trucks.filter(e => e.lane === ramps[0].lane).map(e => e.y));
+  assert.ok(ramps[0].y < leadingTruckY, 'la rampa debe estar por delante (más arriba) del primer camión');
 });
 
 test('motor: setSoundEnabled persiste la preferencia sin lanzar errores', () => {

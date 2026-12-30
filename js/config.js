@@ -18,11 +18,12 @@ window.RT_CONFIG = {
   LANES: 3,
   LIVES: 3,
   BASE_SPEED: 360,          // px/s (arranque más vivo)
-  MAX_SPEED: 980,           // velocidad máxima (aumenta con la distancia)
+  MAX_SPEED: 980,           // techo normal de velocidad (sube con la distancia hasta este tope)
+  SPEED_CAP: 1100,          // tope absoluto (solo se alcanza con el impulso de rampa)
   SPEED_RAMP: 0.035,        // px/s extra por px de distancia (aceleración perceptible)
-  SPAWN_BASE_MS: 980,       // más bajo = más difícil
-  SPAWN_MIN_MS: 320,
-  SPAWN_RAMP: 0.032,        // reduce el intervalo con la distancia (más ritmo)
+  SPAWN_BASE_MS: 1050,      // más bajo = más difícil
+  SPAWN_MIN_MS: 600,        // nunca aparecen oleadas más seguidas que esto (jugable a largo plazo)
+  SPAWN_RAMP: 0.018,        // reduce el intervalo con la distancia (más ritmo, sin volverse imposible)
 
   // Rampa / vuelo
   JUMP_DURATION: 1.35,      // segundos en el aire

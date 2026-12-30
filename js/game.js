@@ -205,6 +205,7 @@
       this._trailTimer = 0;
       this.messages = [];
       this.invuln = 0;
+      this.wreck = null;
       this.combo = 0;
       this.comboTimer = 0;
       this.multiplier = 1;
@@ -382,13 +383,12 @@
       ctx.translate(s.x, s.y);
       ctx.scale(s.scale, s.scale);
       // tronco
-      ctx.fillStyle = '#3b2a24';
+      ctx.fillStyle = '#5b3a1e';
       roundRect(ctx, -4, 0, 8, 18, 2, true, false);
 
-      // Tonos nocturnos esmeralda/cian (misma familia fría que el resto de la escena)
-      const dark = s.tone < 0.33 ? '#0b3b36' : s.tone < 0.66 ? '#0f4438' : '#123a4a';
-      const mid  = s.tone < 0.33 ? '#0f766e' : s.tone < 0.66 ? '#15803d' : '#0e7490';
-      const lit  = s.tone < 0.33 ? '#2dd4bf' : s.tone < 0.66 ? '#4ade80' : '#38bdf8';
+      const dark = s.tone < 0.33 ? '#14532d' : s.tone < 0.66 ? '#166534' : '#1e3a2b';
+      const mid  = s.tone < 0.33 ? '#16a34a' : s.tone < 0.66 ? '#22a34f' : '#15803d';
+      const lit  = s.tone < 0.33 ? '#4ade80' : s.tone < 0.66 ? '#86efac' : '#65a30d';
 
       if (s.treeType === 0) { // pino
         ctx.fillStyle = dark;
@@ -438,27 +438,27 @@
       if (s.kind === 'billboard') {
         const texts = ['TRUCK RACING', 'ZONA 50', 'TURBO', '¡CUIDADO!', 'SALIDA 2', 'PEAJE', 'GASOLINERA', 'RESTAURANTE', 'KM 12'];
         const colors = [
-          ['#0e7490', '#083344', '#67e8f9'],
-          ['#1d4ed8', '#1e3a8a', '#bfdbfe'],
-          ['#6d28d9', '#4c1d95', '#ddd6fe'],
-          ['#b45309', '#78350f', '#fde68a'],
-          ['#be185d', '#831843', '#fbcfe8']
+          ['#0ea5a3', '#0f766e', '#ecfeff'],
+          ['#2563eb', '#1e3a8a', '#dbeafe'],
+          ['#7c3aed', '#4c1d95', '#ede9fe'],
+          ['#f59e0b', '#b45309', '#fffbeb'],
+          ['#dc2626', '#7f1d1d', '#fee2e2']
         ];
         const c = colors[s.variant % colors.length];
-        ctx.fillStyle = 'rgba(0,0,0,0.28)';
-        roundRect(ctx, -26, -46, 52, 36, 9, true, false);
+        ctx.fillStyle = 'rgba(0,0,0,0.22)';
+        roundRect(ctx, -26, -46, 52, 36, 8, true, false);
         const sg = ctx.createLinearGradient(-26, -50, 26, -14);
-        sg.addColorStop(0, c[1]); sg.addColorStop(1, '#081120');
+        sg.addColorStop(0, c[0]); sg.addColorStop(1, c[1]);
         ctx.fillStyle = sg;
-        roundRect(ctx, -26, -50, 52, 36, 9, true, false);
-        ctx.strokeStyle = c[0]; ctx.lineWidth = 2;
-        roundRect(ctx, -26, -50, 52, 36, 9, false, true);
+        roundRect(ctx, -26, -50, 52, 36, 8, true, false);
+        ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1.5;
+        roundRect(ctx, -26, -50, 52, 36, 8, false, true);
         ctx.fillStyle = c[2];
-        ctx.font = `800 9px ${FONT}`;
+        ctx.font = `800 10px ${FONT}`;
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        this._wrapText(ctx, texts[s.variant % texts.length], 0, -37, 46, 12);
-        ctx.fillStyle = c[0];
-        roundRect(ctx, -16, -22, 32, 3, 1.5, true, false);
+        this._wrapText(ctx, texts[s.variant % texts.length], 0, -35, 46, 12);
+        ctx.fillStyle = 'rgba(255,255,255,0.85)';
+        roundRect(ctx, -16, -21, 32, 2, 1, true, false);
       } else {
         // señales de tránsito (una a la vez, variada)
         const v = s.variant % 6;
@@ -641,14 +641,27 @@
       const blockCount = 1 + (Math.random() < (0.18 + difficulty * 0.62) ? (maxBlock - 1) : 0);
       const blocked = new Set(lanes.slice(0, Math.min(blockCount, cfg.LANES - 1))); // siempre deja >=1 libre
 
+      const blockedInfo = [];
       for (const lane of blocked) {
         const type = this._pickObstacle(difficulty);
         const y = -120 - rand(0, 60);
         this.entities.push(this._makeEntity(type, lane, y));
-        // Convoy: segundo camión en el MISMO carril (nunca ocupa más carriles)
-        if ((type === TYPES.TRUCK || type === TYPES.TANK) && difficulty > 0.15 && Math.random() < 0.22) {
-          this.entities.push(this._makeEntity(TYPES.TRUCK, lane, y - 200));
+        blockedInfo.push({ lane, type, y });
+        // Convoy: segundo camión en el MISMO carril, bien separado (nunca ocupa más carriles)
+        if ((type === TYPES.TRUCK || type === TYPES.TANK) && difficulty > 0.15 && Math.random() < 0.16) {
+          this.entities.push(this._makeEntity(TYPES.TRUCK, lane, y - 280));
         }
+      }
+
+      // Dos camiones/cisternas alineados (2 carriles bloqueados por camiones): rampa ANTES de ellos
+      // (en uno de esos carriles) para poder saltarlos; el carril libre sigue disponible.
+      if (blockedInfo.length === 2 && blockedInfo.every(i => i.type === TYPES.TRUCK || i.type === TYPES.TANK)) {
+        const rampLane = choice(blockedInfo).lane;
+        let topY = Infinity;
+        for (const e of this.entities) {
+          if (e.lane === rampLane && (e.type === TYPES.TRUCK || e.type === TYPES.TANK)) topY = Math.min(topY, e.y);
+        }
+        if (isFinite(topY)) this.entities.push(this._makeEntity(TYPES.RAMP, rampLane, topY - 200));
       }
 
       // Recompensa en un carril libre (pickup variado o hilera de monedas)
@@ -693,15 +706,19 @@
 
     update(dt) {
       const p = this.player;
+      // Secuencia de derrape final (choque total): animación visual antes del game over
+      if (this.state === 'wreck') { this._updateWreck(dt); return; }
       // speed & difficulty ramp (velocidad objetivo por distancia)
       const targetSpeed = Math.min(cfg.MAX_SPEED, cfg.BASE_SPEED + this.distance * cfg.SPEED_RAMP);
       // la rampa da un impulso de velocidad además del salto; el bache baja la velocidad
       const rampBoost = p.jump > 0 ? cfg.JUMP_SPEED_BOOST : 0;
+      const speedCap = cfg.SPEED_CAP || (cfg.MAX_SPEED + cfg.JUMP_SPEED_BOOST);
       const desiredSpeed = p.slow > 0
         ? Math.max(cfg.BASE_SPEED * 0.75, targetSpeed * 0.6)
-        : Math.min(cfg.MAX_SPEED + 120, targetSpeed + rampBoost);
+        : Math.min(speedCap, targetSpeed + rampBoost);
       // Suavizado: el mundo NUNCA salta de golpe hacia adelante/atrás (evita el vaivén)
       this.speed += (desiredSpeed - this.speed) * (1 - Math.exp(-6 * dt));
+      this.speed = clamp(this.speed, 0, speedCap); // la velocidad siempre tiene techo finito
       this.spawnInterval = Math.max(cfg.SPAWN_MIN_MS, cfg.SPAWN_BASE_MS - this.distance * cfg.SPAWN_RAMP);
 
       if (this.invuln > 0) this.invuln -= dt;
@@ -1028,6 +1045,187 @@
       this._sfx('crash');
       if (this.lives <= 0) {
         this.lives = 0;
+        this._startWreck();
+      }
+    }
+
+    // ------------------------------------------------------------ derrape final (solo visual)
+    _smokePuff(x, y) {
+      const dark = Math.random() < 0.35;
+      const life = rand(0.55, 1.15);
+      return {
+        x, y,
+        vx: rand(-22, 22),
+        vy: rand(-42, -14),
+        r: rand(4, 9),
+        grow: rand(14, 28),
+        life, maxLife: life,
+        color: dark ? '#4b5563' : '#d1d5db'
+      };
+    }
+
+    _startWreck() {
+      const p = this.player;
+      this.state = 'wreck';
+      this._updateEngine();
+      // Lado hacia el que derrapa: el más cercano a su carril (centro: aleatorio)
+      const side = p.lane === 0 ? -1 : p.lane === 2 ? 1 : (Math.random() < 0.5 ? -1 : 1);
+      const sideName = side < 0 ? 'left' : 'right';
+      // Elegir un árbol de ese lado que esté a la vista (mejor por delante del jugador,
+      // para que no salga de pantalla mientras el mundo sigue avanzando durante el derrape)
+      let tree = null;
+      let bestDist = Infinity;
+      for (const s of this.scenery) {
+        if (s.side !== sideName) continue;
+        if (s.y < p.y - 300 || s.y > p.y - 20) continue;
+        const d = Math.abs(s.y - (p.y - 140));
+        if (d < bestDist) { bestDist = d; tree = s; }
+      }
+      if (!tree) {
+        for (const s of this.scenery) {
+          if (s.side !== sideName) continue;
+          const d = Math.abs(s.y - (p.y - 140));
+          if (d < bestDist) { bestDist = d; tree = s; }
+        }
+      }
+      const targetX = tree ? tree.x - side * 24 : (side < 0 ? this.road.x - 44 : this.road.x + this.road.w + 44);
+      const targetY = tree ? tree.y - 6 : p.y - 90;
+      // El derrape es solo visual: el coche aterriza, deja de emitir estela y se prepara para girar
+      p.jump = 0;
+      p.jumpBoost = 0;
+      p.slow = 0;
+      p.trail.length = 0;
+      p.tilt = 0;
+      this.wreck = {
+        t: 0,
+        side,
+        tree,
+        x0: p.x, y0: p.y,
+        tx: targetX, ty: targetY,
+        impactT: 0.55,
+        endT: 1.9,
+        impacted: false,
+        rot: 0,
+        smoke: [],
+        smokeTimer: 0,
+        skidTimer: 0
+      };
+      this._emitHud();
+    }
+
+    _updateWreck(dt) {
+      const w = this.wreck, p = this.player;
+      if (!w) { this._gameOver('crash'); return; }
+      this.time += dt;
+      this._updateEngine();
+      // El mundo frena hasta detenerse
+      this.speed *= Math.exp(-4.5 * dt);
+      if (this.speed < 16) this.speed = 0;
+      const worldSpeed = this.speed;
+      this.lineOffset += worldSpeed * dt;
+
+      // Los obstáculos también siguen el scroll mientras el mundo frena (nada queda flotando)
+      for (const e of this.entities) e.y += worldSpeed * dt;
+      this.entities = this.entities.filter(e => e.y < this.h + 140);
+
+      // El escenario sigue su curso (el árbol elegido se mueve con él)
+      for (const s of this.scenery) {
+        s.y += worldSpeed * dt;
+        if (s.y > this.h + 70) {
+          let top = Infinity;
+          for (const o of this.scenery) {
+            if (o !== s && o.side === s.side) top = Math.min(top, o.y);
+          }
+          s.y = (isFinite(top) ? top : -this.treeGap) - this.treeGap;
+          s.x = this._sceneryX(s.side);
+          s.treeType = Math.floor(Math.random() * 3);
+          s.tone = Math.random();
+          s.scale = rand(0.75, 1.05);
+        }
+      }
+      this.roadSign.y += worldSpeed * dt;
+      if (this.roadSign.y > this.h + 90) this.roadSign = this._newRoadSign(-90 - rand(0, 180));
+
+      w.t += dt;
+      const u = clamp(w.t / w.impactT, 0, 1);
+      let tx = w.tx, ty = w.ty;
+      if (w.tree) { tx = w.tree.x - w.side * 24; ty = w.tree.y - 6; w.tx = tx; w.ty = ty; }
+
+      if (!w.impacted) {
+        // derrape hacia el costado con giro progresivo
+        const ease = u * u * (3 - 2 * u);
+        w.x = w.x0 + (tx - w.x0) * (0.35 * u + 0.65 * ease);
+        w.y = w.y0 + (ty - w.y0) * (0.35 * u + 0.65 * ease);
+        w.rot = w.side * (0.28 + 1.05 * u);
+        p.x = w.x; p.y = w.y; p.tilt = w.side * (0.4 + 0.8 * u);
+
+        // humo de neumáticos y marcas de derrape
+        w.smokeTimer -= dt;
+        if (w.smokeTimer <= 0) {
+          w.smokeTimer = 0.045;
+          w.smoke.push(this._smokePuff(w.x - w.side * rand(-6, 10), w.y + rand(10, 30)));
+          this.particles.push({
+            x: w.x + rand(-12, 12), y: w.y + rand(10, 30),
+            vx: rand(-10, 10), vy: rand(10, 40),
+            r: rand(2, 4), life: 0.55, maxLife: 0.55, color: '#1f2937'
+          });
+        }
+        if (w.t >= w.impactT) {
+          // impacto contra el árbol
+          w.impacted = true;
+          w.x = tx; w.y = ty;
+          p.x = tx; p.y = ty;
+          this.shake = 0.65;
+          this.flash = 0.3; this.flashColor = '#fbbf24';
+          this._sfx('crash');
+          this._spawnBurst(tx, ty - 16, '#22c55e', 18);
+          this._spawnBurst(tx, ty - 16, '#a3e635', 12);
+          this._spawnBurst(tx, ty - 10, '#fbbf24', 10);
+          this._spawnBurst(tx, ty, '#d1d5db', 14);
+          this._addFloater(tx, ty - 52, '¡Choque!', '#fca5a5', 20);
+          for (let i = 0; i < 10; i++) w.smoke.push(this._smokePuff(tx + rand(-14, 14), ty + rand(-12, 12)));
+        }
+      } else {
+        // tras el impacto: el coche queda incrustado en el árbol y sale humo del capó
+        if (w.tree) {
+          w.x = w.tree.x - w.side * 24; w.y = w.tree.y - 6;
+          w.tx = w.x; w.ty = w.y;
+          p.x = w.x; p.y = w.y;
+        }
+        w.smokeTimer -= dt;
+        if (w.smokeTimer <= 0) {
+          w.smokeTimer = 0.06;
+          w.smoke.push(this._smokePuff(w.x + rand(-10, 10), w.y - rand(4, 22)));
+        }
+      }
+
+      // humo
+      for (const s of w.smoke) {
+        s.x += s.vx * dt;
+        s.y += s.vy * dt;
+        s.life -= dt;
+        s.r += s.grow * dt;
+      }
+      w.smoke = w.smoke.filter(s => s.life > 0);
+
+      // partículas, textos flotantes, mensajes y cámara
+      for (const part of this.particles) {
+        part.x += part.vx * dt;
+        part.y += part.vy * dt;
+        part.life -= dt;
+        part.vy += 30 * dt;
+      }
+      this.particles = this.particles.filter(q => q.life > 0);
+      if (this.shake > 0) this.shake -= dt;
+      if (this.flash > 0) this.flash = Math.max(0, this.flash - dt * 2.4);
+      for (const f of this.floaters) { f.y -= dt * 52; f.life -= dt; }
+      this.floaters = this.floaters.filter(f => f.life > 0);
+      this.messages.forEach(m => m.ttl -= dt * 1000);
+      this.messages = this.messages.filter(m => m.ttl > 0);
+      this._emitHud();
+
+      if (w.t >= w.endT) {
+        this.wreck = null;
         this._gameOver('crash');
       }
     }
@@ -1087,63 +1285,43 @@
       ctx.scale(zoom, zoom);
       ctx.translate(-w / 2, -h * 0.62);
 
-      // ---- terreno nocturno (paleta coherente con logo y UI: azul/violeta/cian)
+      // ---- césped (colores originales, sin cambios)
       const g = ctx.createLinearGradient(0, 0, 0, h);
-      g.addColorStop(0, '#0a1a2e');
-      g.addColorStop(0.55, '#08182a');
-      g.addColorStop(1, '#050b16');
+      g.addColorStop(0, '#1a5c34');
+      g.addColorStop(1, '#0f3d23');
       ctx.fillStyle = g;
       ctx.fillRect(-20, -20, w + 40, h + 40);
 
-      // franjas de terreno (scroll principal)
-      const grassStep = 112;
+      // franjas suaves de pasto (ciclo 120, mismo scroll que la carretera)
+      ctx.fillStyle = 'rgba(255,255,255,0.03)';
+      const grassStep = 120;
       const grassOff = ((this.lineOffset % grassStep) + grassStep) % grassStep;
-      ctx.fillStyle = 'rgba(56,189,248,0.045)';
       for (let y = -grassStep + grassOff; y < h + grassStep; y += grassStep) {
-        ctx.fillRect(0, y, w, 44);
+        ctx.fillRect(0, y, w, 46);
       }
-      // capa de parallax más rápida (sensación de cercanía)
-      const pxStep = 86;
-      const pxOff = (((this.lineOffset * 1.45) % pxStep) + pxStep) % pxStep;
-      ctx.fillStyle = 'rgba(167,139,250,0.055)';
-      for (let y = -pxStep + pxOff; y < h + pxStep; y += pxStep) {
-        ctx.fillRect(0, y, w, 6);
-      }
-      // neón lateral suave
-      const sideGlow = ctx.createLinearGradient(0, 0, w, 0);
-      sideGlow.addColorStop(0, 'rgba(34,211,238,0.08)');
-      sideGlow.addColorStop(0.5, 'rgba(0,0,0,0)');
-      sideGlow.addColorStop(1, 'rgba(167,139,250,0.08)');
-      ctx.fillStyle = sideGlow;
-      ctx.fillRect(0, 0, w, h);
 
       // ---- carretera
       const r = this.road;
       const rg = ctx.createLinearGradient(r.x, 0, r.x + r.w, 0);
-      rg.addColorStop(0, '#111c2e');
-      rg.addColorStop(0.5, '#1f2e47');
-      rg.addColorStop(1, '#111c2e');
+      rg.addColorStop(0, '#343a44');
+      rg.addColorStop(0.5, '#555d69');
+      rg.addColorStop(1, '#343a44');
       ctx.fillStyle = rg;
       roundRect(ctx, r.x, -10, r.w, h + 20, 10, true, false);
 
       // textura de asfalto (bandas con scroll continuo)
       const texStep = 48;
       const texOff = ((this.lineOffset % texStep) + texStep) % texStep;
-      ctx.fillStyle = 'rgba(148,197,255,0.05)';
+      ctx.fillStyle = 'rgba(255,255,255,0.04)';
       for (let ty = -texStep + texOff; ty < h + texStep; ty += texStep) {
         ctx.fillRect(r.x + 10, ty, r.w - 20, 2);
       }
-      ctx.fillStyle = 'rgba(0,0,0,0.12)';
+      ctx.fillStyle = 'rgba(0,0,0,0.1)';
       for (let ty = -texStep + texOff + 22; ty < h + texStep; ty += texStep) {
         ctx.fillRect(r.x + 14, ty, r.w - 28, 8);
       }
-      // bordes de pista con brillo cian
-      ctx.strokeStyle = 'rgba(56,189,248,0.5)';
-      ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(r.x + 1, 0); ctx.lineTo(r.x + 1, h); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(r.x + r.w - 1, 0); ctx.lineTo(r.x + r.w - 1, h); ctx.stroke();
 
-      // Hombros cian/violeta sobre azul oscuro (scroll completo, mismo ritmo que la pista)
+      // Franjas exteriores de la calle: AMARILLO y negro (scroll completo, mismo ritmo que la pista)
       ctx.save();
       ctx.beginPath();
       ctx.rect(r.x - 12, 0, r.w + 24, h);
@@ -1151,13 +1329,13 @@
       const cycle = 80;
       const phase = ((this.lineOffset % cycle) + cycle) % cycle;
       for (let y = -cycle + phase; y < h + cycle; y += cycle) {
-        ctx.fillStyle = 'rgba(56,189,248,0.92)';
+        ctx.fillStyle = '#facc15';
         roundRect(ctx, r.x - 9, y, 8, 34, 2, true, false);
-        ctx.fillStyle = 'rgba(15,23,42,0.92)';
+        ctx.fillStyle = '#1f2937';
         roundRect(ctx, r.x - 9, y + 34, 8, 46, 2, true, false);
-        ctx.fillStyle = 'rgba(167,139,250,0.92)';
+        ctx.fillStyle = '#facc15';
         roundRect(ctx, r.x + r.w + 1, y, 8, 34, 2, true, false);
-        ctx.fillStyle = 'rgba(15,23,42,0.92)';
+        ctx.fillStyle = '#1f2937';
         roundRect(ctx, r.x + r.w + 1, y + 34, 8, 46, 2, true, false);
       }
       ctx.restore();
@@ -1225,6 +1403,17 @@
 
       // player
       this._drawPlayer();
+
+      // humo del derrape final (antes que las partículas para que los brillos queden encima)
+      if (this.wreck && this.wreck.smoke.length) {
+        for (const s of this.wreck.smoke) {
+          const a = clamp(s.life / s.maxLife, 0, 1);
+          ctx.globalAlpha = a * 0.68;
+          ctx.fillStyle = s.color;
+          ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+      }
 
       // particles
       for (const part of this.particles) {
@@ -1328,9 +1517,9 @@
       }
 
       // velocímetro + combo (HUD dentro del canvas)
-      if (this.state === 'running' || this.state === 'tutorial' || this.state === 'paused') {
+      if (this.state === 'running' || this.state === 'tutorial' || this.state === 'paused' || this.state === 'wreck') {
         const kmh = Math.round(this.speed * 0.36);
-        const comboActive = this.combo > 0 && this.state !== 'tutorial';
+        const comboActive = this.combo > 0 && this.state !== 'tutorial' && this.state !== 'wreck';
         const label = comboActive ? `${kmh} km/h  ·  x${this.multiplier}` : `${kmh} km/h`;
         ctx.save();
         ctx.font = `800 13px ${FONT}`;
@@ -1353,7 +1542,7 @@
         barGrad.addColorStop(0.6, PALETTE.blue);
         barGrad.addColorStop(1, PALETTE.pink);
         ctx.fillStyle = barGrad;
-        const fillW = Math.max(4, bw * clamp(this.speed / (cfg.MAX_SPEED + 120), 0, 1));
+        const fillW = Math.max(4, bw * clamp(this.speed / (cfg.SPEED_CAP || (cfg.MAX_SPEED + cfg.JUMP_SPEED_BOOST)), 0, 1));
         roundRect(ctx, bx, by, fillW, 3, 1.5, true, false);
         ctx.fillStyle = comboActive ? '#fde68a' : '#e2e8f0';
         ctx.textAlign = 'center';
@@ -1385,8 +1574,9 @@
       const p = this.player;
       const ctx = this.ctx;
       const x = p.x; // posición animada (lerp) para cambio de carril suave
+      const wreck = this.state === 'wreck' ? this.wreck : null;
       const groundY = p.y + Math.sin(p.bob) * 1.2;
-      const jumping = p.jump > 0;
+      const jumping = p.jump > 0 && !wreck;
       // progreso del salto (0 -> 1): arco seno para subir y bajar
       const prog = jumping ? clamp(1 - p.jump / (p.jumpMax || cfg.JUMP_DURATION), 0, 1) : 0;
       const arc = Math.sin(prog * Math.PI);            // 0 al despegar/aterrizar, 1 en el pico
@@ -1395,7 +1585,7 @@
       const boostScale = 1 + (p.jumpBoost > 0 ? (p.jumpBoost / 0.18) * 0.12 : 0);
 
       // haces de luz de los faros (ambiente nocturno)
-      if (!jumping && this.state !== 'idle') {
+      if (!jumping && !wreck && this.state !== 'idle') {
         ctx.save();
         const beam = ctx.createLinearGradient(0, y - 38, 0, y - 132);
         beam.addColorStop(0, 'rgba(254,249,195,0.15)');
@@ -1409,13 +1599,19 @@
       }
 
       ctx.save();
+      // Parpadeo de intangibilidad tras un choque (solo visual: comunica que no hay daño)
+      const blinking = this.invuln > 0 && (this.state === 'running' || this.state === 'tutorial');
+      if (blinking) {
+        const pulse = Math.abs(Math.sin(this.time * 24));
+        ctx.globalAlpha = 0.28 + 0.72 * pulse;
+      }
       if (jumping) {
         // escala crece en el pico (perspectiva de salto)
         const s = (1 + arc * 0.18) * boostScale;
         ctx.translate(x, y);
         ctx.scale(s, s);
         ctx.translate(-x, -y);
-        ctx.globalAlpha = 0.96;
+        ctx.globalAlpha *= 0.96;
       }
 
       // sombra en el suelo (se aleja y encoge con la altura)
@@ -1443,9 +1639,9 @@
         ctx.restore();
       }
 
-      // inclinar el auto al cambiar de carril; morro arriba al despegar
+      // inclinar el auto al cambiar de carril; morro arriba al despegar; giro de derrape al chocar
       ctx.translate(x, y);
-      ctx.rotate(p.tilt * 0.10 - arc * 0.16);
+      ctx.rotate(p.tilt * 0.10 - arc * 0.16 + (wreck ? wreck.rot : 0));
       ctx.translate(-x, -y);
 
       // ruedas (debajo del chasis)
