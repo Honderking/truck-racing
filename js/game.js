@@ -197,7 +197,8 @@
         jump: 0,
         jumpMax: cfg.JUMP_DURATION,
         jumpBoost: 0,
-        slow: 0
+        slow: 0,
+        speedRecover: 0 // tras el bache, tiempo restante de subida gradual de velocidad
       };
       this.entities = [];
       this.particles = [];
@@ -747,14 +748,28 @@
       const p = this.player;
       // Secuencia de derrape final (choque total): animación visual antes del game over
       if (this.state === 'wreck') { this._updateWreck(dt); return; }
+      // Timers del bache: mientras dura la frenada no corre la recuperación;
+      // al terminar, la velocidad vuelve poco a poco (ver más abajo).
+      if (p.slow > 0) p.slow = Math.max(0, p.slow - dt);
+      else if (p.speedRecover > 0) p.speedRecover = Math.max(0, p.speedRecover - dt);
+
       // speed & difficulty ramp (velocidad objetivo por distancia)
       const targetSpeed = Math.min(cfg.MAX_SPEED, cfg.BASE_SPEED + this.distance * cfg.SPEED_RAMP);
       // la rampa da un impulso de velocidad además del salto; el bache baja la velocidad
       const rampBoost = p.jump > 0 ? cfg.JUMP_SPEED_BOOST : 0;
       const speedCap = cfg.SPEED_CAP || (cfg.MAX_SPEED + cfg.JUMP_SPEED_BOOST);
-      const desiredSpeed = p.slow > 0
-        ? Math.max(cfg.BASE_SPEED * 0.75, targetSpeed * 0.6)
-        : Math.min(speedCap, targetSpeed + rampBoost);
+      const normalSpeed = Math.min(speedCap, targetSpeed + rampBoost);
+      const slowSpeed = Math.max(cfg.BASE_SPEED * 0.75, targetSpeed * 0.6);
+      let desiredSpeed = normalSpeed;
+      if (p.slow > 0) {
+        desiredSpeed = slowSpeed;
+      } else if (p.speedRecover > 0) {
+        // Subida gradual tras el bache: rampa lineal desde la velocidad de frenada
+        // hasta la velocidad normal (sin salto al desaparecer el efecto).
+        const recoverTime = cfg.SPEED_RECOVER || 3;
+        const frac = clamp(p.speedRecover / recoverTime, 0, 1);
+        desiredSpeed = normalSpeed - (normalSpeed - slowSpeed) * frac;
+      }
       // Suavizado: el mundo NUNCA salta de golpe hacia adelante/atrás (evita el vaivén)
       this.speed += (desiredSpeed - this.speed) * (1 - Math.exp(-6 * dt));
       this.speed = clamp(this.speed, 0, speedCap); // la velocidad siempre tiene techo finito
@@ -771,7 +786,6 @@
         }
       }
       if (p.jumpBoost > 0) p.jumpBoost -= dt;
-      if (p.slow > 0) p.slow -= dt;
       if (this.shake > 0) this.shake -= dt;
 
       // Velocidad del mundo: avance continuo y suave (árboles, cartel, líneas y vehículos)
@@ -1061,6 +1075,7 @@
       if (e.type === TYPES.POTHOLE) {
         e.dead = true;
         p.slow = 1.5;
+        p.speedRecover = cfg.SPEED_RECOVER || 3; // la velocidad volverá poco a poco tras la frenada
         this.score = Math.max(0, this.score - 40);
         this.invuln = 0.6;
         this.shake = 0.35;

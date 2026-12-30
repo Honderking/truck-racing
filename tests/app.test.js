@@ -324,6 +324,46 @@ test('motor: bache quita puntos y baja velocidad, pero no quita vida', () => {
   assert.ok(g.score < 100);
 });
 
+test('motor: tras el bache la velocidad se recupera poco a poco, sin subida brusca', () => {
+  const g = newGame();
+  running(g);
+  g.distance = 6000; // crucero más alto para notar el efecto
+  g.speed = Math.min(cfg.MAX_SPEED, cfg.BASE_SPEED + g.distance * cfg.SPEED_RAMP);
+  const p = g.player;
+  g.entities.push(g._makeEntity('pothole', p.lane, p.y));
+  g.update(1 / 60); // pisa el bache
+  assert.ok(p.slow > 0, 'debe activarse la frenada del bache');
+  assert.ok(p.speedRecover > 0, 'debe quedar pendiente la recuperación gradual');
+  assert.equal(g.lives, cfg.LIVES);
+  g.entities = [];
+  const targetNow = () => Math.min(cfg.MAX_SPEED, cfg.BASE_SPEED + g.distance * cfg.SPEED_RAMP);
+  // Avanzar hasta que termine la frenada del bache
+  let guard = 0;
+  while (p.slow > 0 && guard++ < 300) g.update(1 / 60);
+  assert.equal(p.slow, 0, 'la frenada debe terminar');
+  const cruise = targetNow();
+  assert.ok(g.speed < cruise - 100, `la velocidad debe seguir baja al acabar la frenada (${g.speed.toFixed(0)} vs ${cruise.toFixed(0)})`);
+  // Primeros 0.5 s de recuperación: subida suave, sin salto, y aún lejos del crucero
+  let prev = g.speed, maxStep = 0;
+  for (let i = 0; i < 30; i++) {
+    g.update(1 / 60);
+    const step = g.speed - prev;
+    maxStep = Math.max(maxStep, step);
+    assert.ok(step >= -0.01, 'la velocidad no debería bajar durante la recuperación');
+    prev = g.speed;
+  }
+  assert.ok(maxStep < 8, `subida demasiado brusca tras el bache: ${maxStep.toFixed(1)} px/s en un frame`);
+  const afterHalf = targetNow();
+  assert.ok(g.speed < afterHalf - 80, `tras 0.5 s aún debe estar recuperándose (${g.speed.toFixed(0)} vs ${afterHalf.toFixed(0)})`);
+  // Al terminar la recuperación vuelve cerca de la velocidad de crucero
+  guard = 0;
+  while (p.speedRecover > 0 && guard++ < 600) g.update(1 / 60);
+  assert.equal(p.speedRecover, 0);
+  for (let i = 0; i < 90; i++) g.update(1 / 60);
+  const expected = targetNow();
+  assert.ok(Math.abs(g.speed - expected) < 25, `no recuperó la velocidad: ${g.speed.toFixed(0)} vs ${expected.toFixed(0)}`);
+});
+
 test('motor: chocar con camión cuesta 1 vida e invulnerabilidad', () => {
   const g = newGame();
   running(g);

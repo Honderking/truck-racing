@@ -22,7 +22,7 @@ python -m http.server 8080
 
 ## Mecánica
 - **3 carriles fijos**. La dificultad sube por **frecuencia y velocidad** de aparición (nunca se bloquean los 3 carriles).
-- **Obstáculos:** camión, tanque, zona de construcción (choque = -1 vida), bache (-puntos y ralentiza).
+- **Obstáculos:** camión, tanque, zona de construcción (choque = -1 vida), bache (-puntos y ralentiza). Tras la frenada del bache, la velocidad vuelve **poco a poco** (unos 3 s de recuperación gradual), nunca de golpe.
 - **Potenciadores:** escudo (cian), bonus (rosa), moneda (dorada), rampa (violeta: salto + bonus) y corazón (vida). Nunca aparecen apilados encima de otro potenciador ni de un obstáculo: si el hueco está ocupado, el potenciador se recoloca más arriba en el mismo carril.
 - **Monedas locales:** cada moneda recogida suma +1 al contador de la carrera (visible en el velocímetro). Al terminar (carrera o tutorial) las monedas se guardan en `localStorage` y se gastan en la tienda de skins.
 - **Roce y combo:** pasar pegado a un obstáculo en un carril contiguo o encadenar recogidas sube el multiplicador (x2…x5). Al chocar o pisar un bache se reinicia.

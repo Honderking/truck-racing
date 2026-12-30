@@ -21,6 +21,7 @@ window.RT_CONFIG = {
   MAX_SPEED: 980,           // techo normal de velocidad (sube con la distancia hasta este tope)
   SPEED_CAP: 1100,          // tope absoluto (solo se alcanza con el impulso de rampa)
   SPEED_RAMP: 0.035,        // px/s extra por px de distancia (aceleración perceptible)
+  SPEED_RECOVER: 3.0,       // segundos de recuperación gradual de velocidad tras pisar un bache
   SPAWN_BASE_MS: 1050,      // más bajo = más difícil
   SPAWN_MIN_MS: 600,        // nunca aparecen oleadas más seguidas que esto (jugable a largo plazo)
   SPAWN_RAMP: 0.018,        // reduce el intervalo con la distancia (más ritmo, sin volverse imposible)
